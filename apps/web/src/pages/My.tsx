@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import type { Row } from '../components/shared';
 import { useData, useAction, date, Rows, Panel, PageTitle } from '../components/shared';
@@ -9,6 +9,15 @@ export function My() {
   const tokens = useData('/api/tokens');
   const a = useAction();
   const [secret, setSecret] = useState('');
+  const preferences = useData('/api/preferences');
+  const [timezone, setTimezone] = useState('Asia/Shanghai');
+  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+  useEffect(() => {
+    if (preferences.data && typeof preferences.data.timezone === 'string') {
+      setTimezone(preferences.data.timezone);
+      setNotificationsEnabled(preferences.data.notificationsEnabled === true);
+    }
+  }, [preferences.data]);
   return (
     <>
       <PageTitle title="我的" subtitle="你的工作、Agent 接入和个人设置" />
@@ -36,6 +45,15 @@ export function My() {
           <span>请参阅项目 README 中的 CLI 安装说明</span>
           <span>CLI 登录</span>
           <code>vspace --server {window.location.origin} login</code>
+          <span>复制命令</span>
+          <button
+            type="button"
+            onClick={() =>
+              navigator.clipboard.writeText(`vspace --server ${window.location.origin} login`)
+            }
+          >
+            复制登录命令
+          </button>
         </div>
         <p>
           <a href="/skill/SKILL.md">下载 Agent Skill ↗</a>
@@ -68,7 +86,8 @@ export function My() {
         {((tokens.data as Row[]) || []).map((t) => (
           <div className="row" key={t.id}>
             <span>
-              {t.data?.name} · {t.revoked ? '已吊销' : `有效期至 ${date(t.expiresAt)}`}
+              {t.data?.name} · 创建于 {date(t.data?.createdAt)} · 最近使用{' '}
+              {date(t.data?.lastUsedAt)} · {t.revoked ? '已吊销' : `有效期至 ${date(t.expiresAt)}`}
             </span>
             {!t.revoked && (
               <button
@@ -85,7 +104,34 @@ export function My() {
         ))}
       </Panel>
       <Panel title="个人设置">
-        <p className="meta">时区与通知设置暂未提供服务端接口。</p>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            a.mutate({
+              path: '/api/preferences',
+              method: 'PATCH',
+              data: { timezone, notificationsEnabled },
+            });
+          }}
+        >
+          <label>
+            时区{' '}
+            <input
+              aria-label="时区"
+              value={timezone}
+              onChange={(event) => setTimezone(event.target.value)}
+            />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={notificationsEnabled}
+              onChange={(event) => setNotificationsEnabled(event.target.checked)}
+            />
+            接收个人通知
+          </label>
+          <button disabled={a.isPending}>保存设置</button>
+        </form>
       </Panel>
     </>
   );

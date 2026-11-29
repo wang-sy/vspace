@@ -23,11 +23,15 @@ const env = {
     (provider === 'sqlite' ? `file:${resolve(root, '../../vspace.sqlite')}` : ''),
 };
 const run = (args) => {
-  const p = spawnSync('pnpm', ['exec', 'prisma', ...args, '--schema', schema], {
-    cwd: root,
-    env,
-    stdio: 'inherit',
-  });
+  const p = spawnSync(
+    'pnpm',
+    ['exec', 'prisma', ...args, ...(action === 'diff' ? [] : ['--schema', schema])],
+    {
+      cwd: root,
+      env,
+      stdio: 'inherit',
+    },
+  );
   if (p.status !== 0) process.exit(p.status || 1);
 };
 if (action === 'generate') run(['generate']);

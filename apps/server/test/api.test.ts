@@ -101,3 +101,55 @@ it('exercises collaboration endpoints through authenticated REST', async () => {
   expect(await call('/api/search?q=requirement')).toHaveLength(1);
   expect((await call('/api/tags')).length).toBe(2);
 });
+it('persists validated personal settings for the signed-in user', async () => {
+  const app = createApp(orm, { devLogin: true, production: false });
+  const login = await app.request('/auth/dev-login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'Alice' }),
+  });
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const headers = { cookie, 'content-type': 'application/json' };
+  const updated = await app.request('/api/preferences', {
+    method: 'PATCH',
+    headers,
+    body: JSON.stringify({ timezone: 'Europe/London', notificationsEnabled: false }),
+  });
+  expect(updated.status).toBe(200);
+  expect(await (await app.request('/api/preferences', { headers })).json()).toEqual({
+    timezone: 'Europe/London',
+    notificationsEnabled: false,
+  });
+  expect(
+    (
+      await app.request('/api/preferences', {
+        method: 'PATCH',
+        headers,
+        body: JSON.stringify({ timezone: 'bad-zone', notificationsEnabled: true }),
+      })
+    ).status,
+  ).toBe(400);
+});
+it('records personal token usage without exposing the secret in its listing', async () => {
+  const app = createApp(orm, { devLogin: true, production: false });
+  const login = await app.request('/auth/dev-login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'Alice' }),
+  });
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const created = await app.request('/api/tokens', {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'test' }),
+  });
+  const { token } = (await created.json()) as { token: string };
+  expect(
+    (await app.request('/auth/me', { headers: { authorization: `Bearer ${token}` } })).status,
+  ).toBe(200);
+  const listing = JSON.stringify(
+    await (await app.request('/api/tokens', { headers: { cookie } })).json(),
+  );
+  expect(listing).toContain('lastUsedAt');
+  expect(listing).not.toContain(token);
+});

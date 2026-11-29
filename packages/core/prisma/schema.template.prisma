@@ -11,6 +11,8 @@ model User {
  name String
  avatar String?
  email String?
+ timezone String @default("Asia/Shanghai")
+ notificationsEnabled Boolean @default(true)
 }
 model Node {
  id String @id

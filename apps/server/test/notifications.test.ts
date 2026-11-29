@@ -149,3 +149,15 @@ it('飞书 token 缓存和卡片使用 open_id、chat_id 及稳定 uuid', async 
   expect(calls[1]!.body.uuid).toBe('key');
   expect(calls[1]!.body.content).toContain(msg.url);
 });
+it('respects the recipient personal notification setting', async () => {
+  await db.client.user.update({ where: { id: 'b' }, data: { notificationsEnabled: false } });
+  const svc = new Service(db);
+  const node = await svc.create('requirement', { title: 'R', ownerId: 'b' }, actor);
+  const comment = await svc.addComment(
+    { node: { kind: 'requirement', id: node.id }, content: 'update', mentions: ['b'] },
+    actor,
+  );
+  const stored = await db.client.comment.findUniqueOrThrow({ where: { id: comment.id } });
+  const storedNode = await db.client.node.findUniqueOrThrow({ where: { id: node.id } });
+  expect((await recipients(db, stored, storedNode)).openIds).toEqual([]);
+});

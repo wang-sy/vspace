@@ -192,3 +192,36 @@ it('已转需求的想法显示目标链接且不重复显示转换入口', asyn
   expect(screen.queryByRole('button', { name: '转成需求' })).toBeNull();
   expect(screen.queryByLabelText('类型')).toBeNull();
 });
+it('个人设置显示服务端值并可保存通知偏好', async () => {
+  const { My } = await import('./pages/My');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      calls.push(`${init?.method || 'GET'} ${path}`);
+      return {
+        ok: true,
+        json: async () =>
+          path === '/api/preferences'
+            ? { timezone: 'Europe/London', notificationsEnabled: true }
+            : path.startsWith('/api/my')
+              ? {}
+              : [],
+      };
+    }),
+  );
+  mount(<My />);
+  await waitFor(() =>
+    expect((screen.getByLabelText('时区') as HTMLInputElement).value).toBe('Europe/London'),
+  );
+  fireEvent.click(screen.getByLabelText('接收个人通知'));
+  fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+  await waitFor(() => expect(calls).toContain('PATCH /api/preferences'));
+});
+it('相对时间提供可读文本和完整时间提示', async () => {
+  const { RelativeTime } = await import('./components/RelativeTime');
+  const value = new Date(Date.now() - 3 * 60_000).toISOString();
+  mount(<RelativeTime value={value} />);
+  const time = screen.getByText('3 分钟前');
+  expect(time.getAttribute('dateTime')).toBe(value);
+  expect(time.getAttribute('title')).toBeTruthy();
+});

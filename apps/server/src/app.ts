@@ -80,6 +80,28 @@ export function createApp(orm: Database, config: { devLogin: boolean; production
   app.get('/api/users', async (c) =>
     c.json(await orm.client.user.findMany({ select: { id: true, name: true, avatar: true } })),
   );
+  app.get('/api/preferences', async (c) => {
+    const user = await orm.client.user.findUniqueOrThrow({ where: { id: c.get('userId') } });
+    return c.json({ timezone: user.timezone, notificationsEnabled: user.notificationsEnabled });
+  });
+  app.patch('/api/preferences', async (c) => {
+    const settings = z
+      .object({
+        timezone: z.string().refine((value) => {
+          try {
+            new Intl.DateTimeFormat('en', { timeZone: value });
+            return true;
+          } catch {
+            return false;
+          }
+        }, 'Invalid time zone'),
+        notificationsEnabled: z.boolean(),
+      })
+      .strict()
+      .parse(await c.req.json());
+    await orm.client.user.update({ where: { id: c.get('userId') }, data: settings });
+    return c.json(settings);
+  });
   app.get('/api/search', async (c) => c.json(await service.search(c.req.query('q') ?? '')));
   app.get('/api/my', async (c) =>
     c.json(await service.myItems(c.get('userId'), c.req.query('includeClosed') === 'true')),

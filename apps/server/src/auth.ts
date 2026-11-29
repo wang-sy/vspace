@@ -74,6 +74,12 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
       ? (await find('access', token)) || (await find('personal', token))
       : await find('session', token);
     if (!record?.userId) return null;
+    if (bearer && record.kind === 'personal') {
+      await orm.client.authRecord.update({
+        where: { id: record.id },
+        data: { data: { ...data(record.data), lastUsedAt: new Date().toISOString() } },
+      });
+    }
     return { userId: record.userId, record, bearer: !!bearer };
   }
   async function session(c: Context, userId: string) {

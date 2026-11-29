@@ -1,17 +1,9 @@
 import { Link } from 'react-router-dom';
 import { SystemEvent } from '../components/SystemEvent';
+import { RelativeTime } from '../components/RelativeTime';
 
 import type { Row } from '../components/shared';
-import {
-  useData,
-  date,
-  url,
-  Name,
-  Rows,
-  Panel,
-  ErrorBox,
-  CommentsBrief,
-} from '../components/shared';
+import { useData, url, Name, Rows, Panel, ErrorBox, CommentsBrief } from '../components/shared';
 
 export function Dashboard() {
   const { data: d, error } = useData('/api/dashboard');
@@ -87,7 +79,8 @@ export function Dashboard() {
             <div className="row" key={x.topic.id}>
               <Link to={url(x.topic)}>{x.topic.title}</Link>
               <span className="meta">
-                进行中 {x.inProgress} · 阻塞 {x.blocked} · 更新于 {date(x.topic.lastActivityAt)}
+                进行中 {x.inProgress} · 阻塞 {x.blocked} · 更新于{' '}
+                <RelativeTime value={x.topic.lastActivityAt} />
               </span>
             </div>
           ))}

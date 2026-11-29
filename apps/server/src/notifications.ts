@@ -166,7 +166,9 @@ export async function recipients(db: Database, c: Comment, n: Node) {
   const actorUser = await db.client.user.findUnique({ where: { id: actor } });
   const openIds = [
     ...new Set(
-      people.filter((p) => p.id !== actor && p.imId !== actorUser?.imId).map((p) => p.imId),
+      people
+        .filter((p) => p.notificationsEnabled && p.id !== actor && p.imId !== actorUser?.imId)
+        .map((p) => p.imId),
     ),
   ];
   const chat = n.chatId || req?.chatId || topic?.chatId;

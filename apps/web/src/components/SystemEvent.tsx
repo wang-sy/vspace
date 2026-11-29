@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { RelativeTime } from './RelativeTime';
 import { useData } from '../hooks/data';
 import type { Row } from './shared';
 
@@ -72,7 +73,7 @@ export function SystemEvent({ event, node }: { event: Row; node: Row }) {
       )}
       {actor} {action}
       {payload.reason && `（${payload.reason}）`}
-      <time dateTime={event.createdAt}>{new Date(event.createdAt).toLocaleString('zh-CN')}</time>
+      <RelativeTime value={event.createdAt} />
     </div>
   );
 }
