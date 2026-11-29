@@ -35,6 +35,11 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
   );
   const topics = useData('/api/topic');
   const users = useData('/api/users');
+  const sortValue = (item: Row) => {
+    if (sort === 'topicId') return ((topics.data as Row[]) || []).find((t) => t.id === item.topicId)?.title || '';
+    if (sort === 'ownerId') return ((users.data as Row[]) || []).find((u) => u.id === (item.ownerId || item.assigneeId))?.name || '';
+    return item[sort] || '';
+  };
   const items = ((data as Row[]) || [])
     .filter(
       (n) =>
@@ -51,7 +56,7 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
     )
     .sort(
       (a, b) =>
-        String(a[sort] || '').localeCompare(String(b[sort] || ''), 'zh-CN') * (descending ? -1 : 1),
+        String(sortValue(a)).localeCompare(String(sortValue(b)), 'zh-CN') * (descending ? -1 : 1),
     );
   const sortBy = (key: string) => {
     if (sort === key) setDescending(!descending);
@@ -79,19 +84,19 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
       </div>
       <Quick kind={kind} />
       <div className="filters">
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select aria-label="筛选状态" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">全部状态</option>
           {states[kind].map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
-        <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+        <select aria-label="筛选优先级" value={priority} onChange={(e) => setPriority(e.target.value)}>
           <option value="">全部优先级</option>
           {['P0', 'P1', 'P2', 'P3'].map((s) => (
             <option key={s}>{s}</option>
           ))}
         </select>
-        <select value={topic} onChange={(e) => setTopic(e.target.value)}>
+        <select aria-label="筛选 Topic" value={topic} onChange={(e) => setTopic(e.target.value)}>
           <option value="">全部 Topic</option>
           <option value="none">无 Topic</option>
           {((topics.data as Row[]) || []).map((t) => (
@@ -100,7 +105,7 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
             </option>
           ))}
         </select>
-        <select value={owner} onChange={(e) => setOwner(e.target.value)}>
+        <select aria-label="筛选负责人" value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="">全部负责人</option>
           <option value="none">无负责人</option>
           {((users.data as Row[]) || []).map((u) => (

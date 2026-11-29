@@ -145,6 +145,23 @@ it('rolls back invalid blocked updates and their comments', async () => {
   expect((await service.get('requirement', n.id)).node.blocked).toBe(false);
   expect((await service.history(n.id)).length).toBe(before);
 });
+it('retains the original reason on a blocked transition after unblocking', async () => {
+  const n = await service.create('requirement', { title: 'R' }, actor);
+  await service.update('requirement', n.id, { blocked: true, blockedReason: '等待账号' }, actor);
+  await service.update('requirement', n.id, { blocked: false, blockedReason: null }, actor);
+  const events = await service.history(n.id, 'blocked');
+  const blocked = events.find((event) => (event.payload as { newValue?: boolean }).newValue);
+  expect((blocked?.payload as { reason?: string }).reason).toBe('等待账号');
+});
+it('attributes automatic requirement progress to the task operator', async () => {
+  const req = await service.create('requirement', { title: 'R' }, actor);
+  const task = await service.create('task', { title: '执行任务', requirementId: req.id }, actor);
+  await service.update('task', task.id, { status: '进行中' }, actor);
+  const events = await service.history(req.id, 'status');
+  const payload = events.at(-1)?.payload as { actor?: string; reason?: string };
+  expect(payload.actor).toBe(actor.id);
+  expect(payload.reason).toContain('执行任务');
+});
 it('keeps user comment edits and rejects other authors', async () => {
   const n = await service.create('idea', { title: 'I' }, actor);
   const c = await service.addComment({ node: { kind: 'idea', id: n.id }, content: 'first' }, actor);
@@ -184,8 +201,8 @@ it('returns a requirement to progress when a task is sent back', async () => {
   await service.update('task', task.id, { status: '进行中' }, actor);
   expect((await service.get('requirement', req.id)).node.status).toBe('进行中');
   expect((await service.history(req.id, 'status')).at(-1)?.payload).toMatchObject({
-    actor: 'system',
-    reason: `任务 ${task.id} 状态变化触发`,
+    actor: actor.id,
+    reason: '任务「T」状态变化自动触发',
   });
 });
 it('follows requirement topic and exposes unfinished tasks, sources and comment versions', async () => {

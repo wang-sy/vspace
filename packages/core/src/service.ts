@@ -161,7 +161,12 @@ export class Service {
       )
         n.delayCount++;
       obj[key] = value;
-      await this.change(em, n, actor, key, previous, value, reason, initial);
+      // Capture the reason with the transition, so later unblocking or editing the
+      // reason cannot change the meaning of an earlier activity entry.
+      const eventReason = key === 'blocked' && value === true && typeof patch.blockedReason === 'string'
+        ? patch.blockedReason
+        : reason;
+      await this.change(em, n, actor, key, previous, value, eventReason, initial);
     }
     if (n.status === '进行中' && !n.actualStart) n.actualStart = at;
     if (n.status === '已完成' && !n.actualEnd) n.actualEnd = at;
@@ -170,7 +175,7 @@ export class Service {
     n.updatedBy = actor.id;
     this.validate(n);
   }
-  private async advance(em: EntityManager, task: Node) {
+  private async advance(em: EntityManager, task: Node, actor: Actor) {
     if (!task.requirementId) return;
     const req = await this.node(em, task.requirementId, 'requirement');
     const tasks = await em.find(Node, { kind: 'task', requirementId: req.id });
@@ -187,9 +192,9 @@ export class Service {
       await this.apply(
         em,
         req,
-        { id: 'system', source: 'web' },
+        actor,
         { status: next },
-        `任务 ${task.id} 状态变化触发`,
+        `任务「${task.title}」状态变化自动触发`,
       );
   }
   private async replaceTags(em: EntityManager, n: Node, tagIds: string[], actor: Actor, initial = false) {
@@ -275,7 +280,7 @@ export class Service {
         });
       if (kind === 'task') {
         await em.flush();
-        await this.advance(em, n);
+        await this.advance(em, n, actor);
       }
       return n;
     });
@@ -330,7 +335,7 @@ export class Service {
         });
       if (kind === 'task') {
         await em.flush();
-        await this.advance(em, n);
+        await this.advance(em, n, actor);
       }
       return n;
     });

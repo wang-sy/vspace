@@ -34,10 +34,10 @@ const kinds: Record<string, string> = {
 
 export function SystemEvent({ event, node }: { event: Row; node: Row }) {
   const users = useData('/api/users');
-  const topics = useData('/api/topic');
-  const requirements = useData('/api/requirement');
-  const tasks = useData('/api/task');
-  const ideas = useData('/api/idea');
+  const topics = useData('/api/topic?includeClosed=true');
+  const requirements = useData('/api/requirement?includeClosed=true');
+  const tasks = useData('/api/task?includeClosed=true');
+  const ideas = useData('/api/idea?includeClosed=true');
   const tags = useData('/api/tags');
   const payload = event.payload || {};
   const field = String(payload.field || '');
@@ -105,7 +105,7 @@ export function SystemEvent({ event, node }: { event: Row; node: Row }) {
       ) : field === 'blocked' ? (
         <>
           {payload.newValue ? '标记了阻塞' : '解除了阻塞'}
-          {payload.newValue && (source?.blockedReason || node.blockedReason) ? `：${source?.blockedReason || node.blockedReason}` : ''}
+          {payload.newValue && reason ? `：${reason}` : ''}
         </>
       ) : field === 'link' ? (
         <>
@@ -119,7 +119,7 @@ export function SystemEvent({ event, node }: { event: Row; node: Row }) {
       ) : (
         '更新了事项'
       )}
-      {reason && `（${reason}）`} <RelativeTime value={event.createdAt} />
+      {reason && field !== 'blocked' && `（${reason}）`} <RelativeTime value={event.createdAt} />
     </div>
   );
 }

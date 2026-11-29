@@ -220,31 +220,13 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
     <div className="field-grid">
       {n.kind !== 'topic' && n.kind !== 'idea' && (
         <>
-          <label>
-            类型
-            <select value={n.type || ''} onChange={(e) => update({ type: e.target.value })}>
-              {(n.kind === 'task'
-                ? ['任务', 'Bug']
-                : n.kind === 'requirement'
-                  ? ['产品需求', '技术需求', 'Bug']
-                  : ['']
-              ).map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </label>
+          <div className="property-row"><span>类型</span><SearchSelect label="类型" value={n.type || ''}
+            options={(n.kind === 'task' ? ['任务', 'Bug'] : ['产品需求', '技术需求', 'Bug']).map((value) => ({ value, label: value }))}
+            onChange={(type) => update({ type })} /></div>
           {n.kind !== 'idea' && (
-            <label>
-              优先级
-              <select
-                value={n.priority || 'P2'}
-                onChange={(e) => update({ priority: e.target.value })}
-              >
-                {['P0', 'P1', 'P2', 'P3'].map((x) => (
-                  <option key={x}>{x}</option>
-                ))}
-              </select>
-            </label>
+            <div className="property-row"><span>优先级</span><SearchSelect label="优先级" value={n.priority || 'P2'}
+              options={['P0', 'P1', 'P2', 'P3'].map((value) => ({ value, label: value }))}
+              onChange={(priority) => update({ priority })} /></div>
           )}
         </>
       )}
@@ -276,7 +258,7 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
                   update({ participantIds: n.participantIds.filter((x: string) => x !== id) })
                 }
               >
-                <Name id={id} /> ×
+                <UserAvatar id={id} /> ×
               </button>
             ))}
             <select
@@ -300,12 +282,16 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
         </div>
       )}
       {['requirement', 'topic'].includes(n.kind) && (
-        <label>
-          飞书群 <span className="meta">用于发送团队通知</span>
+        <label className="chat-field">
+          <span>飞书群 <small>用于团队通知</small></span>
           <input
-            value={n.chatId || ''}
+            key={`${n.id}:${n.chatId || ''}`}
+            defaultValue={n.chatId || ''}
             placeholder="选填"
-            onChange={(e) => update({ chatId: e.target.value || null })}
+            onBlur={(e) => {
+              const chatId = e.target.value.trim() || null;
+              if (chatId !== (n.chatId || null)) update({ chatId });
+            }}
           />
         </label>
       )}

@@ -290,6 +290,18 @@ it('参与人以姓名标签展示并可添加', async () => {
   expect(update).toHaveBeenCalledWith({ participantIds: ['u1', 'u2'] });
 });
 
+it('飞书群输入完成后保存一次，避免逐字提交', async () => {
+  const { Fields } = await import('./components/shared');
+  const update = vi.fn();
+  mount(<Fields n={{ ...req, participantIds: [] }} update={update} />);
+  const input = screen.getByPlaceholderText('选填');
+  fireEvent.change(input, { target: { value: 'group-123' } });
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.blur(input);
+  expect(update).toHaveBeenCalledWith({ chatId: 'group-123' });
+  expect(update).toHaveBeenCalledTimes(1);
+});
+
 it('系统动态解析操作者和关联事项，提供可点击链接', async () => {
   const { SystemEvent } = await import('./components/SystemEvent');
   vi.stubGlobal(
@@ -299,7 +311,7 @@ it('系统动态解析操作者和关联事项，提供可点击链接', async (
       json: async () =>
         path === '/api/users'
           ? [{ id: 'example:林夏', name: '林夏' }]
-          : path === '/api/requirement'
+          : path.startsWith('/api/requirement')
             ? [req]
             : [],
     })),
@@ -318,6 +330,16 @@ it('系统动态解析操作者和关联事项，提供可点击链接', async (
   expect(await screen.findByRole('link', { name: '需求「未归类需求」' })).toBeTruthy();
   expect(screen.getByText(/林夏/)).toBeTruthy();
   expect(screen.queryByText(/example:/)).toBeNull();
+});
+
+it('阻塞动态显示当时记录的原因，而不是当前事项的原因', async () => {
+  const { SystemEvent } = await import('./components/SystemEvent');
+  mount(<SystemEvent node={{ id: 'r1', blockedReason: '新的原因' }} event={{
+    id: 'block', nodeId: 'r1', createdAt: new Date().toISOString(),
+    payload: { field: 'blocked', actor: 'system', newValue: true, reason: '等待测试账号' },
+  }} />);
+  expect(screen.getByText(/标记了阻塞：等待测试账号/)).toBeTruthy();
+  expect(screen.queryByText(/新的原因/)).toBeNull();
 });
 
 it('Topic 状态使用中文，参与人字段不使用原生多选框', async () => {
@@ -353,6 +375,21 @@ it('事项列表展示列头并支持标题排序', async () => {
   const table = screen.getByRole('table', { name: '事项列表' });
   const links = Array.from(table.querySelectorAll('a')).map((item) => item.textContent);
   expect(links).toEqual(['甲事项', '乙事项']);
+});
+
+it('事项列表按负责人显示名称排序，包括任务执行人', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => ({
+    ok: true,
+    json: async () => path.startsWith('/api/task')
+      ? [{ ...task, id: 'a', title: '周舟的任务', assigneeId: '1' }, { ...task, id: 'b', title: '林夏的任务', assigneeId: '2' }]
+      : path === '/api/users' ? [{ id: '1', name: '周舟' }, { id: '2', name: '林夏' }] : [],
+  })));
+  mount(<Pool globalTags={[]} />);
+  fireEvent.click(screen.getByRole('button', { name: '零散任务' }));
+  await screen.findByText('周舟的任务');
+  fireEvent.click(screen.getByRole('button', { name: '负责人' }));
+  const links = Array.from(screen.getByRole('table', { name: '事项列表' }).querySelectorAll('a'));
+  expect(links.map((link) => link.textContent)).toEqual(['林夏的任务', '周舟的任务']);
 });
 
 it('明确标记的创建字段折叠，紧随创建的后续修改仍可见', async () => {

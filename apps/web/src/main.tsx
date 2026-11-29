@@ -74,6 +74,7 @@ function App() {
   if (!me.data) return <Login />;
   return (
     <div className="layout">
+      {menuOpen && <button className="nav-backdrop" aria-label="关闭导航" onClick={() => setMenuOpen(false)} />}
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
         <Link className="logo" to="/">
           <span className="brand-mark small">V</span>

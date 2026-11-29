@@ -689,7 +689,7 @@ code {
   overflow-wrap: anywhere;
   color: #237967;
 }
-@media (max-width: 800px) {
+@media (max-width: 768px) {
   .sidebar {
     width: 65px;
     padding: 20px 8px;
@@ -738,6 +738,7 @@ code {
 .menu-toggle {
   display: none;
 }
+.nav-backdrop { display: none; }
 .grid {
   align-items: start;
 }
@@ -747,6 +748,16 @@ a:focus-visible {
   outline-offset: 2px;
 }
 @media (max-width: 768px) {
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 9;
+    width: 100%;
+    height: 100%;
+    border-radius: 0;
+    background: #142c2880;
+  }
   .sidebar {
     position: fixed;
     left: 0;
