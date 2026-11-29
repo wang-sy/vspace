@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Badge } from './Badge';
+import { Panel } from './Panel';
+export { Badge } from './Badge';
+export { Panel } from './Panel';
 import { useAction, useData } from '../hooks/data';
 export { useAction, useData } from '../hooks/data';
 export { api } from '../api/client';
@@ -117,10 +121,6 @@ export function Status({ n }: { n: Row }) {
   );
 }
 
-export function Badge({ children, tone = '' }: { children: React.ReactNode; tone?: string }) {
-  return <span className={'badge ' + tone}>{children}</span>;
-}
-
 export function Rows({ items = [], empty = '暂无内容' }: { items?: Row[]; empty?: string }) {
   if (!items.length) return <p className="empty">{empty}</p>;
   return (
@@ -149,26 +149,6 @@ export function Rows({ items = [], empty = '暂无内容' }: { items?: Row[]; em
         </div>
       ))}
     </div>
-  );
-}
-
-export function Panel({
-  title,
-  children,
-  aside,
-}: {
-  title: string;
-  children: React.ReactNode;
-  aside?: React.ReactNode;
-}) {
-  return (
-    <section className="panel">
-      <header>
-        <h2>{title}</h2>
-        {aside}
-      </header>
-      {children}
-    </section>
   );
 }
 
