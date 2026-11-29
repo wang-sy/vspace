@@ -1,4 +1,4 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Database } from '@vspace/core';
@@ -49,7 +49,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
     });
     return updated.count === 1 ? r : null;
   }
-  async function identity(c: any) {
+  async function identity(c: Context) {
     const bearer = c.req.header('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     const token = bearer || getCookie(c, 'vspace_session');
     if (!token) return null;
@@ -59,7 +59,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
     if (!record?.userId) return null;
     return { userId: record.userId, record, bearer: !!bearer };
   }
-  async function session(c: any, userId: string) {
+  async function session(c: Context, userId: string) {
     const token = random();
     await put('session', token, userId);
     setCookie(c, 'vspace_session', token, {
