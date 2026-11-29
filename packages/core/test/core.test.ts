@@ -28,6 +28,15 @@ afterEach(async () => {
   await orm.close();
 });
 describe('domain', () => {
+  it('distinguishes creation fields from subsequent changes in the activity stream', async () => {
+    const req = await service.create('requirement', { title: 'R', ownerId: 'alice' }, actor);
+    await service.update('requirement', req.id, { ownerId: 'bob' }, actor);
+    const comments = (await service.get('requirement', req.id)).comments;
+    expect(comments.some((c) => (c.payload as { field?: string })?.field === 'created')).toBe(true);
+    expect(comments.some((c) => (c.payload as { field?: string; initial?: boolean })?.field === 'ownerId' && (c.payload as { initial?: boolean }).initial === true)).toBe(true);
+    expect(comments.some((c) => (c.payload as { field?: string; initial?: boolean; newValue?: string })?.field === 'ownerId' && (c.payload as { newValue?: string }).newValue === 'bob' && !(c.payload as { initial?: boolean }).initial)).toBe(true);
+  });
+
   it('advances a requirement when a task starts and finishes', async () => {
     const req = await service.create('requirement', { title: 'R' }, actor);
     const task = await service.create('task', { title: 'T', requirementId: req.id }, actor);

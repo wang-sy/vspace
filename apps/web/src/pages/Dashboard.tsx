@@ -53,7 +53,7 @@ export function Dashboard() {
               </div>
             ))
           ) : (
-            <p className="empty">暂无内容</p>
+            <p className="empty">还没有进行中的工作。</p>
           )}
         </Panel>
         <Panel title="被阻塞的">

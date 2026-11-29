@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './style.css';
 import type { Row } from './components/shared';
 import { labels, api, useData, Quick } from './components/shared';
+import { Avatar } from './components/Avatar';
 import { Login } from './pages/Login';
 import { Dashboard } from './pages/Dashboard';
 import { Topics } from './pages/Topics';
@@ -97,7 +98,7 @@ function App() {
           ))}
         </nav>
         <div className="sidebar-bottom">
-          <span className="avatar">{String(me.data.name).slice(0, 1)}</span>
+          <Avatar name={String(me.data.name)} />
           <div>
             <b>{me.data.name}</b>
             <small>团队成员</small>
@@ -136,15 +137,12 @@ function App() {
               {search && (
                 <div className="search-results">
                   {Array.isArray(results.data) && results.data.length ? (
-                    results.data.map((item: Row) => (
-                      <Link
-                        key={item.id}
-                        to={`/${item.kind}/${item.id}`}
-                        onClick={() => setSearch('')}
-                      >
-                        {labels[item.kind] || '事项'} · {item.title}
-                      </Link>
-                    ))
+                    Object.entries(labels).map(([kind, label]) => {
+                      const matches = (results.data as Row[]).filter((item) => item.kind === kind);
+                      return matches.length ? <div key={kind}><b className="search-group">{label}</b>{matches.map((item) => (
+                        <Link key={item.id} to={`/${item.kind}/${item.id}`} onClick={() => setSearch('')}>{item.title}</Link>
+                      ))}</div> : null;
+                    })
                   ) : (
                     <span>没有找到匹配事项</span>
                   )}

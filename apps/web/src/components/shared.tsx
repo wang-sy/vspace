@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from './Badge';
+import { Avatar } from './Avatar';
+import { SearchSelect } from './SearchSelect';
 import { Panel } from './Panel';
 import { SystemEvent } from './SystemEvent';
 import { RelativeTime } from './RelativeTime';
@@ -49,6 +51,12 @@ export function Name({ id }: { id?: string }) {
   );
 }
 
+export function UserAvatar({ id }: { id?: string }) {
+  const { data } = useData('/api/users');
+  const name = (data as Row[] | undefined)?.find((user) => user.id === id)?.name || (id ? '团队成员' : '未指定');
+  return <span className="user-avatar"><Avatar name={name} size="small" /><span>{name}</span></span>;
+}
+
 export function Quick({
   kind,
   extra = {},
@@ -85,45 +93,31 @@ export function Quick({
 export function Status({ n }: { n: Row }) {
   const a = useAction();
   if (n.kind === 'topic') return <Badge>{n.archived ? '已归档' : '进行中'}</Badge>;
-  return (
-    <select
-      aria-label={`${n.title}状态`}
-      className="status"
-      value={n.status}
-      onChange={(e) => {
-        const status = e.target.value;
-        let reason: string | null = null;
-        if (['已暂停', '已取消'].includes(status) && n.kind === 'requirement') {
-          reason = prompt('请填写原因');
-          if (!reason) return;
-        }
-        if (['已有结论', '已关闭'].includes(status) && n.kind === 'idea' && !n.conclusion) {
-          const conclusion = prompt('请填写结论');
-          if (!conclusion) return;
-          a.mutate({
-            path: `/api/${n.kind}/${n.id}`,
-            method: 'PATCH',
-            data: { status, conclusion },
-          });
-          return;
-        }
-        a.mutate({
-          path: `/api/${n.kind}/${n.id}`,
-          method: 'PATCH',
-          data: { status, ...(reason ? { reason } : {}) },
-        });
-      }}
-    >
-      {(states[n.kind] || [n.status]).map((s) => (
-        <option key={s}>{s}</option>
-      ))}
-    </select>
-  );
+  function changeStatus(status: string) {
+    let reason: string | null = null;
+    if (['已暂停', '已取消'].includes(status) && n.kind === 'requirement') {
+      reason = prompt('请填写原因');
+      if (!reason) return;
+    }
+    if (['已有结论', '已关闭'].includes(status) && n.kind === 'idea' && !n.conclusion) {
+      const conclusion = prompt('请填写结论');
+      if (!conclusion) return;
+      a.mutate({ path: `/api/${n.kind}/${n.id}`, method: 'PATCH', data: { status, conclusion } });
+      return;
+    }
+    a.mutate({ path: `/api/${n.kind}/${n.id}`, method: 'PATCH', data: { status, ...(reason ? { reason } : {}) } });
+  }
+  return <details className="status-menu"><summary aria-label={`${n.title}状态`} className="status">{n.status} ⌄</summary>
+    <div className="status-options">{(states[n.kind] || [n.status]).map((state) => <button type="button" key={state} onClick={(event) => {
+      event.currentTarget.closest('details')?.removeAttribute('open');
+      if (state !== n.status) changeStatus(state);
+    }}>{state}</button>)}</div></details>;
+
 }
 
 export function Rows({
   items = [],
-  empty = '暂无内容',
+  empty = '还没有事项，新增一项开始协作。',
   readOnly = false,
 }: {
   items?: Row[];
@@ -177,7 +171,7 @@ export function CommentsBrief({ items = [] }: { items?: Row[] }) {
       ))}
     </div>
   ) : (
-    <p className="empty">暂无内容</p>
+    <p className="empty">还没有记录，开始讨论吧。</p>
   );
 }
 
@@ -255,62 +249,21 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
         </>
       )}
       {n.kind !== 'idea' && n.kind !== 'topic' && (
-        <label>
-          Topic
-          <select
-            value={n.topicId || ''}
-            disabled={n.kind === 'task' && !!n.requirementId}
-            onChange={(e) => update({ topicId: e.target.value || null })}
-          >
-            <option value="">无 Topic</option>
-            {((topics.data as Row[]) || []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="property-row"><span>Topic</span><SearchSelect label="Topic" value={n.topicId || ''} disabled={n.kind === 'task' && !!n.requirementId}
+          options={[{ value: '', label: '无 Topic' }, ...((topics.data as Row[]) || []).map((item) => ({ value: item.id, label: item.title }))]}
+          onChange={(value) => update({ topicId: value || null })} /></div>
       )}
       {n.kind === 'task' && (
-        <label>
-          所属需求
-          <select
-            value={n.requirementId || ''}
-            onChange={(e) => update({ requirementId: e.target.value || null })}
-          >
-            <option value="">无需求</option>
-            {((reqs.data as Row[]) || []).map((x) => (
-              <option key={x.id} value={x.id}>
-                {x.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="property-row"><span>所属需求</span><SearchSelect label="所属需求" value={n.requirementId || ''}
+          options={[{ value: '', label: '无需求' }, ...((reqs.data as Row[]) || []).map((item) => ({ value: item.id, label: item.title }))]}
+          onChange={(value) => update({ requirementId: value || null })} /></div>
       )}
-      {(n.kind === 'task' ? ['assigneeId', 'reviewerId'] : ['ownerId']).map((field) => (
-        <label key={field}>
-          {
-            (
-              {
-                assigneeId: '执行人',
-                reviewerId: '验收人',
-                ownerId: n.kind === 'idea' ? '提出人' : '负责人',
-              } as Row
-            )[field]
-          }
-          <select
-            value={n[field] || ''}
-            onChange={(e) => update({ [field]: e.target.value || null })}
-          >
-            <option value="">未指定</option>
-            {userOptions.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      ))}
+      {(n.kind === 'task' ? ['assigneeId', 'reviewerId'] : ['ownerId']).map((field) => {
+        const label = field === 'assigneeId' ? '执行人' : field === 'reviewerId' ? '验收人' : n.kind === 'idea' ? '提出人' : '负责人';
+        return <div className="property-row" key={field}><span>{label}</span><SearchSelect label={label} value={n[field] || ''}
+          options={[{ value: '', label: '未指定' }, ...userOptions.map((user) => ({ value: user.id, label: user.name }))]}
+          onChange={(value) => update({ [field]: value || null })} /></div>;
+      })}
       {n.kind === 'requirement' && (
         <div className="participant-field">
           <span>参与人</span>
@@ -589,9 +542,11 @@ export function CommentStream({ detail }: { detail: Row }) {
   const users = useData('/api/users');
   const [mentions, setMentions] = useState<string[]>([]);
   const all = detail.comments as Row[];
+  const hasExplicitCreation = all.some((c) => c.nodeId === detail.node.id && c.system && c.payload?.field === 'created');
   const initialization = all.filter(
     (c) =>
       c.system &&
+      !hasExplicitCreation &&
       !c.parentId &&
       c.nodeId === detail.node.id &&
       c.payload?.oldValue == null &&
@@ -599,7 +554,7 @@ export function CommentStream({ detail }: { detail: Row }) {
       c.payload?.actor === detail.node.createdBy &&
       Math.abs(new Date(c.createdAt).getTime() - new Date(detail.node.createdAt).getTime()) < 1000,
   );
-  const systemEvents = all.filter((c) => c.system && !c.parentId && !initialization.includes(c));
+  const systemEvents = all.filter((c) => c.system && !c.parentId && !c.payload?.initial && !initialization.includes(c));
   if (initialization.length)
     systemEvents.unshift({
       ...initialization[0],
@@ -627,10 +582,7 @@ export function CommentStream({ detail }: { detail: Row }) {
     return (
       <div className="comment" id={`comment-${c.id}`} key={c.id}>
         <div className="comment-top">
-          <span className="avatar tiny">{c.system ? '系' : <Name id={c.authorId} />}</span>
-          <b>
-            <Name id={c.authorId} />
-          </b>
+          <UserAvatar id={c.authorId} />
           <span>{date(c.createdAt)}</span>
           {c.system && <Badge>系统</Badge>}
           {c.decision && <Badge tone="blue">决策 {c.supersededBy ? '· 已被取代' : ''}</Badge>}

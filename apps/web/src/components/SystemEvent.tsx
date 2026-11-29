@@ -15,6 +15,7 @@ const fieldNames: Record<string, string> = {
   participantIds: '参与人',
   topicId: 'Topic',
   requirementId: '所属需求',
+  requirement: '需求',
   planStart: '计划开始',
   planEnd: '预计完成',
   blockedReason: '阻塞原因',
@@ -64,7 +65,7 @@ export function SystemEvent({ event, node }: { event: Row; node: Row }) {
     const text = String(value);
     if (['ownerId', 'assigneeId', 'reviewerId', 'participantIds'].includes(field))
       return userList.find((u) => u.id === text)?.name || '团队成员';
-    if (['topicId', 'requirementId', 'link'].includes(field)) {
+    if (['topicId', 'requirementId', 'requirement', 'link'].includes(field)) {
       const target = nodes.find((n) => n.id === text);
       return target ? (
         <Link to={`/${target.kind}/${target.id}`}>
@@ -104,7 +105,7 @@ export function SystemEvent({ event, node }: { event: Row; node: Row }) {
       ) : field === 'blocked' ? (
         <>
           {payload.newValue ? '标记了阻塞' : '解除了阻塞'}
-          {payload.newValue && node.blockedReason ? `：${node.blockedReason}` : ''}
+          {payload.newValue && (source?.blockedReason || node.blockedReason) ? `：${source?.blockedReason || node.blockedReason}` : ''}
         </>
       ) : field === 'link' ? (
         <>

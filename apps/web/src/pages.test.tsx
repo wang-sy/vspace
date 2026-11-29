@@ -285,7 +285,7 @@ it('参与人以姓名标签展示并可添加', async () => {
     })),
   );
   mount(<Fields n={{ ...req, participantIds: ['u1'] }} update={update} />);
-  expect(await screen.findByText('林夏')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: '林夏 ×' })).toBeTruthy();
   fireEvent.change(screen.getByLabelText('添加参与人'), { target: { value: 'u2' } });
   expect(update).toHaveBeenCalledWith({ participantIds: ['u1', 'u2'] });
 });
@@ -353,4 +353,44 @@ it('事项列表展示列头并支持标题排序', async () => {
   const table = screen.getByRole('table', { name: '事项列表' });
   const links = Array.from(table.querySelectorAll('a')).map((item) => item.textContent);
   expect(links).toEqual(['甲事项', '乙事项']);
+});
+
+it('明确标记的创建字段折叠，紧随创建的后续修改仍可见', async () => {
+  const createdAt = '2026-11-29T10:00:00.000Z';
+  mount(<CommentStream detail={{ node: { ...req, createdAt, createdBy: 'u1' }, comments: [
+    { id: 'created', nodeId: 'r1', system: true, createdAt, payload: { field: 'created', actor: 'u1' } },
+    { id: 'initial', nodeId: 'r1', system: true, createdAt, payload: { field: 'ownerId', actor: 'u1', initial: true, newValue: 'u1' } },
+    { id: 'later', nodeId: 'r1', system: true, createdAt, payload: { field: 'priority', actor: 'u1', oldValue: null, newValue: 'P1' } },
+  ] }} />);
+  fireEvent.click(screen.getByText('展开 2 条动态'));
+  expect(await screen.findByText(/创建了需求/)).toBeTruthy();
+  expect(screen.getByText(/将优先级从 未设置 改为 P1/)).toBeTruthy();
+});
+
+it('头像使用姓名首字且同名颜色稳定', async () => {
+  const { Avatar } = await import('./components/Avatar');
+  const { container } = mount(<><Avatar name="林夏" /><Avatar name="林夏" /></>);
+  const avatars = container.querySelectorAll('.avatar');
+  expect(avatars[0].textContent).toBe('林');
+  expect(avatars[0].getAttribute('style')).toBe(avatars[1].getAttribute('style'));
+});
+
+
+it('属性选择器支持搜索并选择成员', async () => {
+  const { SearchSelect } = await import('./components/SearchSelect');
+  const change = vi.fn();
+  mount(<SearchSelect label="负责人" value="" options={[{value: '1', label: '林夏'}, {value: '2', label: '周舟'}]} onChange={change} />);
+  fireEvent.click(screen.getByRole('button', {name: '负责人'}));
+  fireEvent.change(screen.getByLabelText('搜索负责人'), { target: { value: '周' } });
+  expect(screen.queryByText('林夏')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name: '周舟'}));
+  expect(change).toHaveBeenCalledWith('2');
+});
+
+it('状态徽标展开菜单并提交选择', async () => {
+  const { Status } = await import('./components/shared');
+  mount(<Status n={req} />);
+  fireEvent.click(screen.getByLabelText('未归类需求状态'));
+  fireEvent.click(screen.getByRole('button', { name: '进行中' }));
+  await waitFor(() => expect(calls).toContain('PATCH /api/requirement/r1'));
 });

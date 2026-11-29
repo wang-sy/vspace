@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { RelativeTime } from '../components/RelativeTime';
 
 import type { Row } from '../components/shared';
-import { useData, url, Name, Quick, Badge, ErrorBox, PageTitle } from '../components/shared';
+import { useData, url, UserAvatar, Quick, Badge, ErrorBox, PageTitle } from '../components/shared';
 
 export function Topics() {
   const { data, error } = useData('/api/topic?includeClosed=true');
@@ -43,7 +43,7 @@ export function Topics() {
                 }
               </div>
               <div className="meta">
-                负责人 <Name id={n.ownerId} /> · 更新于 <RelativeTime value={n.lastActivityAt} />
+                负责人 <UserAvatar id={n.ownerId} /> · 更新于 <RelativeTime value={n.lastActivityAt} />
               </div>
               {n.archived && <Badge>已归档</Badge>}
             </Link>

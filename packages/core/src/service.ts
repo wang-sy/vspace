@@ -103,6 +103,7 @@ export class Service {
     oldValue: unknown,
     newValue: unknown,
     reason?: string,
+    initial = false,
   ) {
     await this.comment(
       em,
@@ -119,6 +120,7 @@ export class Service {
           actor: actor.id,
           source: actor.source,
           reason: reason ?? null,
+          initial,
         },
       },
     );
@@ -140,6 +142,7 @@ export class Service {
     actor: Actor,
     patch: Record<string, unknown>,
     reason?: string,
+    initial = false,
   ) {
     const at = now();
     for (const [key, value] of Object.entries(patch)) {
@@ -158,7 +161,7 @@ export class Service {
       )
         n.delayCount++;
       obj[key] = value;
-      await this.change(em, n, actor, key, previous, value, reason);
+      await this.change(em, n, actor, key, previous, value, reason, initial);
     }
     if (n.status === '进行中' && !n.actualStart) n.actualStart = at;
     if (n.status === '已完成' && !n.actualEnd) n.actualEnd = at;
@@ -189,7 +192,7 @@ export class Service {
         `任务 ${task.id} 状态变化触发`,
       );
   }
-  private async replaceTags(em: EntityManager, n: Node, tagIds: string[], actor: Actor) {
+  private async replaceTags(em: EntityManager, n: Node, tagIds: string[], actor: Actor, initial = false) {
     if (n.kind === 'topic') throw new DomainError('Topic cannot have tags');
     const unique = [...new Set(tagIds)];
     for (const tagId of unique) {
@@ -207,10 +210,10 @@ export class Service {
       if (!ref) {
         ref = em.create(NodeTag, { id: id(), nodeId: n.id, tagId, active: true });
         em.persist(ref);
-        await this.change(em, n, actor, 'tags', null, tagId);
+        await this.change(em, n, actor, 'tags', null, tagId, undefined, initial);
       } else if (!ref.active) {
         ref.active = true;
-        await this.change(em, n, actor, 'tags', null, tagId);
+        await this.change(em, n, actor, 'tags', null, tagId, undefined, initial);
       }
     }
   }
@@ -253,8 +256,9 @@ export class Service {
         data.topicId = r.topicId ?? null;
       }
       if (data.topicId) await this.node(em, data.topicId, 'topic');
-      await this.apply(em, n, actor, data, data.reason);
-      if (tagIds) await this.replaceTags(em, n, tagIds, actor);
+      await this.change(em, n, actor, 'created', null, null);
+      await this.apply(em, n, actor, data, data.reason, true);
+      if (tagIds) await this.replaceTags(em, n, tagIds, actor, true);
       if (n.status === '进行中') n.actualStart = at;
       if (n.status === '已完成') n.actualEnd = at;
       if (kind === 'idea' && n.conclusion)
@@ -833,11 +837,11 @@ export class Service {
           (c) =>
             c.createdAt >= since &&
             c.system &&
-            (c.payload as { field?: string; newValue?: string })?.field === 'status' &&
-            ['验收中', '待上线', '灰度中', '已完成'].includes(
-              (c.payload as { newValue: string }).newValue,
+            !(c.payload as { initial?: boolean } | undefined)?.initial &&
+            ['created', 'status', 'blocked', 'link'].includes(
+              (c.payload as { field?: string } | undefined)?.field ?? '',
             ),
-        ),
+        ).slice(0, 10),
         newRequirements: reqs.filter((n) => n.createdAt >= since),
         decisions: comments.filter((c) => c.decision),
         topics: nodes

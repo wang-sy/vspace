@@ -9,7 +9,7 @@ import {
   useAction,
   Quick,
   Status,
-  Name,
+  UserAvatar,
   Badge,
   ErrorBox,
   PageTitle,
@@ -113,9 +113,10 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
           <input type="checkbox" checked={closed} onChange={(e) => setClosed(e.target.checked)} />{' '}
           显示已取消
         </label>
-        <button className="secondary" onClick={() => setBoard(!board)}>
-          {board ? '列表视图' : '看板视图'}
-        </button>
+        <div className="view-switch" aria-label="显示方式">
+          <button type="button" aria-pressed={!board} className={!board ? 'active' : ''} onClick={() => setBoard(false)}>列表视图</button>
+          <button type="button" aria-pressed={board} className={board ? 'active' : ''} onClick={() => setBoard(true)}>看板视图</button>
+        </div>
       </div>
       <ErrorBox error={error} />
       {board ? (
@@ -190,7 +191,7 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
                     '未归类'}
                 </span>
                 <span>
-                  <Name id={n.ownerId || n.assigneeId} />
+                  <UserAvatar id={n.ownerId || n.assigneeId} />
                 </span>
                 <span>
                   <Badge>{n.priority || '—'}</Badge>

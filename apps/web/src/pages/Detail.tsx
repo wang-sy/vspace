@@ -4,6 +4,7 @@ import { Link, useParams, useLocation } from 'react-router-dom';
 import type { Row } from '../components/shared';
 import {
   labels,
+  Name,
   useData,
   useAction,
   date,
@@ -31,12 +32,15 @@ export function Detail() {
   const [editingTitle, setEditingTitle] = useState(false);
   const [title, setTitle] = useState('');
   const a = useAction();
+  const topics = useData('/api/topic');
   useEffect(() => {
     if (d && location.hash)
       document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
   }, [d, location.hash]);
   if (!d) return <ErrorBox error={error} />;
   const n = d.node;
+  const topic = ((topics.data as Row[]) || []).find((item) => item.id === n.topicId);
+  const blockedEvent = [...(d.comments as Row[])].reverse().find((item) => item.system && item.nodeId === n.id && item.payload?.field === 'blocked' && item.payload?.newValue === true);
   const update = (patch: Row) =>
     a.mutate({ path: `/api/${kind}/${id}`, method: 'PATCH', data: patch });
   return (
@@ -48,7 +52,9 @@ export function Detail() {
       </div>
       <div className="detail-head">
         <div>
-          <div className="breadcrumb">{labels[kind]}</div>
+          <div className="breadcrumb">
+            {topic && <><Link to={`/topic/${topic.id}`}>{topic.title}</Link> / </>}{labels[kind]}
+          </div>
           {editingTitle ? (
             <form
               onSubmit={(event) => {
@@ -102,7 +108,7 @@ export function Detail() {
       </div>
       {n.blocked && (
         <div className="warning" role="status">
-          已阻塞：{n.blockedReason || '未填写原因'}
+          已阻塞：{n.blockedReason || '未填写原因'}{blockedEvent && <> · <Name id={blockedEvent.payload.actor} /> 标记于 {date(blockedEvent.createdAt)}</>}
         </div>
       )}
       {kind === 'topic' ? (
