@@ -124,6 +124,10 @@ model Outbox {
  createdAt DateTime
  attempts Int
  deliveredAt DateTime?
+ nextAttemptAt DateTime?
+ leaseUntil DateTime?
+ plannedAt DateTime?
+ @@index([deliveredAt, nextAttemptAt])
 }
 model AuthRecord {
  id String @id
@@ -133,4 +137,12 @@ model AuthRecord {
  data Json?
  expiresAt DateTime
  revoked Boolean
+}
+model NotificationDelivery {
+ id String @id
+ outboxId String
+ kind String
+ recipient String
+ deliveredAt DateTime?
+ @@unique([outboxId, kind, recipient])
 }
