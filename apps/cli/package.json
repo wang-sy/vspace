@@ -1,0 +1,16 @@
+{
+  "name": "@vspace/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "commander": "^13.1.0"
+  },
+  "bin": {
+    "vspace": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  }
+}
