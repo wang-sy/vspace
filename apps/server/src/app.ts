@@ -9,6 +9,10 @@ import { readFile } from 'node:fs/promises';
 import { resolve, extname } from 'node:path';
 
 type Variables = { userId: string; source: string };
+const clientName = (value: unknown): string | undefined => {
+  if (!value || typeof value !== 'object' || !('clientName' in value)) return undefined;
+  return typeof value.clientName === 'string' ? value.clientName : undefined;
+};
 const kinds = ['topic', 'idea', 'requirement', 'task'] as const;
 type Kind = (typeof kinds)[number];
 const validKind = (s: string): Kind => {
@@ -42,9 +46,7 @@ export function createApp(orm: Database, config: { devLogin: boolean; production
       return c.json({ error: 'unauthorized' }, 401, {
         'WWW-Authenticate': `Bearer resource_metadata="${authentication.base()}/.well-known/oauth-protected-resource/mcp"`,
       });
-    const name = String(
-      (id.record.data as any)?.clientName || c.req.header('x-vspace-agent') || 'CLI',
-    );
+    const name = String(clientName(id.record.data) || c.req.header('x-vspace-agent') || 'CLI');
     return handleMcp(c.req.raw, orm, id.userId, name);
   });
   app.use('/api/*', async (c, next) => {
@@ -56,9 +58,7 @@ export function createApp(orm: Database, config: { devLogin: boolean; production
     c.set('userId', id.userId);
     c.set(
       'source',
-      id.bearer
-        ? 'agent:' + (client || String((id.record.data as any)?.clientName || 'CLI'))
-        : 'web',
+      id.bearer ? 'agent:' + (client || String(clientName(id.record.data) || 'CLI')) : 'web',
     );
     await next();
   });

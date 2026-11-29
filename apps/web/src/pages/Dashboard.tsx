@@ -21,14 +21,11 @@ export function Dashboard() {
     <>
       <div className="page-title">
         <div>
-          <div className="eyebrow">WORKSPACE OVERVIEW</div>
-          <h1>早上好，今天一起推进什么？</h1>
+          <h1>你好，今天一起推进什么？</h1>
           <p>关注手头事项，也了解团队的最新进展。</p>
         </div>
       </div>
-      <h3 className="section-title">
-        我的工作 <span>YOUR WORK</span>
-      </h3>
+      <h3 className="section-title">我的工作</h3>
       <div className="grid two">
         <Panel title="等我验收">
           <Rows items={m.awaitingReview} />
@@ -43,9 +40,7 @@ export function Dashboard() {
           <CommentsBrief items={m.comments} />
         </Panel>
       </div>
-      <h3 className="section-title">
-        团队动态 <span>TEAM ACTIVITY</span>
-      </h3>
+      <h3 className="section-title">团队动态</h3>
       <div className="grid two">
         <Panel title="每个人在做什么">
           {t.people.length ? (
@@ -72,7 +67,7 @@ export function Dashboard() {
         </Panel>
         <Panel title="最近进展">
           <Rows items={t.newRequirements} />
-          <CommentsBrief items={t.progress} />
+          {t.progress.length > 0 && <CommentsBrief items={t.progress} />}
         </Panel>
         <Panel title="最近决策">
           <CommentsBrief items={t.decisions} />

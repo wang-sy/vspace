@@ -21,12 +21,13 @@ function App() {
   const me = useData('/auth/status');
   const [globalTags, setGlobalTags] = useState<string[]>([]);
   const [quick, setQuick] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
   const tags = useData('/api/tags', !!me.data);
   if (me.isLoading) return <div className="loading">正在进入工作空间…</div>;
   if (!me.data) return <Login />;
   return (
     <div className="layout">
-      <aside className="sidebar">
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
         <Link className="logo" to="/">
           <span className="brand-mark small">V</span>
           <span>
@@ -37,14 +38,14 @@ function App() {
         <nav>
           {[
             ['/', '首页看板'],
-            ['/topics', 'Topics'],
+            ['/topics', 'Topic'],
             ['/pool', '需求池'],
             ['/ideas', '想法池'],
             ['/decisions', '决策记录'],
             ['/tags', '标签'],
             ['/my', '我的'],
           ].map(([to, name]) => (
-            <Link key={to} to={to}>
+            <Link key={to} to={to} onClick={() => setMenuOpen(false)}>
               {name}
             </Link>
           ))}
@@ -68,9 +69,15 @@ function App() {
       </aside>
       <main>
         <div className="topbar">
-          <span>
-            工作空间 <span className="muted"> / 一起把事情做清楚</span>
-          </span>
+          <button
+            className="menu-toggle secondary"
+            aria-label="打开导航"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}
+          >
+            ☰
+          </button>
+          <span>VSpace</span>
           <div className="top-actions">
             <select
               aria-label="全局标签筛选"

@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { getCookie, setCookie } from 'hono/cookie';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { AuthRecord, User, type Database } from '@vspace/core';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Database } from '@vspace/core';
 import { z } from 'zod';
 
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -70,16 +70,27 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
       maxAge: 86400,
     });
   }
+  app.get('/auth/dev-users', async (c) => {
+    if (!config.devLogin || config.production) return c.notFound();
+    return c.json(
+      await orm.client.user.findMany({
+        select: { id: true, name: true },
+        orderBy: { name: 'asc' },
+      }),
+    );
+  });
   app.post('/auth/dev-login', async (c) => {
     if (!config.devLogin || config.production) return c.notFound();
     const { username } = z
       .object({ username: z.string().min(1).max(100) })
       .parse(await c.req.json());
-    const user = await orm.client.user.upsert({
-      where: { imId: `dev:${username}` },
-      update: {},
-      create: { id: randomUUID(), imId: `dev:${username}`, name: username },
-    });
+    const user =
+      (await orm.client.user.findFirst({ where: { imId: `example:${username}` } })) ??
+      (await orm.client.user.upsert({
+        where: { imId: `dev:${username}` },
+        update: {},
+        create: { id: randomUUID(), imId: `dev:${username}`, name: username },
+      }));
     await session(c, user.id);
     return c.json({ username });
   });

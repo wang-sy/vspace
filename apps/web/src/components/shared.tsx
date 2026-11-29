@@ -197,7 +197,6 @@ export function PageTitle({ title, subtitle }: { title: string; subtitle?: strin
   return (
     <div className="page-title">
       <div>
-        <div className="eyebrow">VSPACE / WORKSPACE</div>
         <h1>{title}</h1>
         {subtitle && <p>{subtitle}</p>}
       </div>
@@ -237,7 +236,7 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
   const userOptions = (users.data as Row[]) || [];
   return (
     <div className="field-grid">
-      {n.kind !== 'topic' && (
+      {n.kind !== 'topic' && n.kind !== 'idea' && (
         <>
           <label>
             类型

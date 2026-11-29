@@ -30,6 +30,23 @@ it('requires login and supports create and read', async () => {
     200,
   );
 });
+it('lets developers sign in as a seeded team member', async () => {
+  await orm.client.user.create({ data: { id: 'seed-user', imId: 'example:林夏', name: '林夏' } });
+  const app = createApp(orm, { devLogin: true, production: false });
+  const members = await app.request('/auth/dev-users');
+  expect(await members.json()).toEqual([{ id: 'seed-user', name: '林夏' }]);
+  const login = await app.request('/auth/dev-login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username: '林夏' }),
+  });
+  const cookie = login.headers.get('set-cookie')!.split(';')[0]!;
+  const status = await app.request('/auth/status', { headers: { cookie } });
+  expect(await status.json()).toMatchObject({ id: 'seed-user' });
+  expect(await orm.client.user.count()).toBe(1);
+  const disabled = createApp(orm, { devLogin: false, production: false });
+  expect((await disabled.request('/auth/dev-users')).status).toBe(404);
+});
 it('forbids dev login in production', () => {
   expect(() => createApp(orm, { devLogin: true, production: true })).toThrow();
 });
