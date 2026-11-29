@@ -100,32 +100,34 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
         <Board items={items} kind={kind} />
       ) : (
         <>
-          <div className="batch">
-            <span>选择事项以批量归类</span>
-            <select
-              aria-label="批量归入 Topic"
-              value=""
-              onChange={async (e) => {
-                if (e.target.value && selected.length) {
-                  for (const id of selected)
-                    await a.mutateAsync({
-                      path: `/api/${kind}/${id}`,
-                      method: 'PATCH',
-                      data: { topicId: e.target.value === 'none' ? null : e.target.value },
-                    });
-                  setSelected([]);
-                }
-              }}
-            >
-              <option value="">归入 Topic（已选 {selected.length}）</option>
-              <option value="none">无 Topic</option>
-              {((topics.data as Row[]) || []).map((t) => (
-                <option value={t.id} key={t.id}>
-                  {t.title}
-                </option>
-              ))}
-            </select>
-          </div>
+          {selected.length > 0 && (
+            <div className="batch">
+              <span>选择事项以批量归类</span>
+              <select
+                aria-label="批量归入 Topic"
+                value=""
+                onChange={async (e) => {
+                  if (e.target.value && selected.length) {
+                    for (const id of selected)
+                      await a.mutateAsync({
+                        path: `/api/${kind}/${id}`,
+                        method: 'PATCH',
+                        data: { topicId: e.target.value === 'none' ? null : e.target.value },
+                      });
+                    setSelected([]);
+                  }
+                }}
+              >
+                <option value="">归入 Topic（已选 {selected.length}）</option>
+                <option value="none">无 Topic</option>
+                {((topics.data as Row[]) || []).map((t) => (
+                  <option value={t.id} key={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           {items.map((n) => (
             <div className="select-row" key={n.id}>
               <input

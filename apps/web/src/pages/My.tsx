@@ -33,7 +33,7 @@ export function My() {
           <span>MCP 地址</span>
           <code>{window.location.origin}/mcp</code>
           <span>CLI 安装</span>
-          <code>npm install -g ./apps/cli</code>
+          <span>请参阅项目 README 中的 CLI 安装说明</span>
           <span>CLI 登录</span>
           <code>vspace --server {window.location.origin} login</code>
         </div>

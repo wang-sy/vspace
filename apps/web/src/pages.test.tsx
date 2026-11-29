@@ -20,7 +20,7 @@ beforeEach(() => {
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       calls.push(`${init?.method || 'GET'} ${path}`);
-      let result: any = [];
+      let result: unknown = [];
       if (path.startsWith('/api/requirement')) result = [req];
       if (path.startsWith('/api/task')) result = [task];
       if (path === '/api/comments' && init?.method === 'POST') result = { id: 'c2' };
@@ -54,6 +54,15 @@ it('需求池可切换看板并按状态分列', async () => {
   fireEvent.click(screen.getByRole('button', { name: '看板视图' }));
   expect(screen.getByText('未归类需求')).toBeTruthy();
   expect(screen.getByText('待排期', { selector: 'b' })).toBeTruthy();
+});
+it('批量操作仅在选择事项后显示', async () => {
+  mount(<Pool globalTags={[]} />);
+  await screen.findByText('未归类需求');
+  expect(screen.queryByLabelText('批量归入 Topic')).toBeNull();
+  fireEvent.click(screen.getByLabelText('选择未归类需求'));
+  expect(screen.getByLabelText('批量归入 Topic')).toBeTruthy();
+  fireEvent.click(screen.getByLabelText('选择未归类需求'));
+  expect(screen.queryByLabelText('批量归入 Topic')).toBeNull();
 });
 it('评论流支持只看决策与提交评论', async () => {
   const detail = {

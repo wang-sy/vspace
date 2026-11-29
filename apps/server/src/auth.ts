@@ -133,13 +133,36 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
         redirect_uri: `${base()}/auth/feishu/callback`,
       }),
     });
-    const token: any = await response.json();
+    const parsedToken = z
+      .object({
+        access_token: z.string().optional(),
+        data: z.object({ access_token: z.string().optional() }).optional(),
+        code: z.number().optional(),
+      })
+      .safeParse(await response.json().catch(() => null));
+    if (!parsedToken.success) return c.text('飞书授权失败', 502);
+    const token = parsedToken.data;
     const access = token.access_token || token.data?.access_token;
     if (!response.ok || token.code || !access) return c.text('飞书授权失败', 502);
     const userResponse = await fetch('https://open.feishu.cn/open-apis/authen/v1/user_info', {
       headers: { Authorization: `Bearer ${access}` },
     });
-    const result: any = await userResponse.json();
+    const parsedUser = z
+      .object({
+        code: z.number().optional(),
+        data: z
+          .object({
+            open_id: z.string().optional(),
+            tenant_key: z.string().optional(),
+            name: z.string().optional(),
+            avatar_url: z.string().optional(),
+            email: z.string().optional(),
+          })
+          .optional(),
+      })
+      .safeParse(await userResponse.json().catch(() => null));
+    if (!parsedUser.success) return c.text('无法获取飞书用户身份', 502);
+    const result = parsedUser.data;
     const info = result.data;
     if (!userResponse.ok || result.code || !info?.open_id || !info?.tenant_key)
       return c.text('无法获取飞书用户身份', 502);

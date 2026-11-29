@@ -66,8 +66,10 @@ export function Dashboard() {
           <Rows items={t.upcoming} />
         </Panel>
         <Panel title="最近进展">
-          <Rows items={t.newRequirements} />
-          {t.progress.length > 0 && <CommentsBrief items={t.progress} />}
+          {t.newRequirements.length > 0 && <Rows items={t.newRequirements} />}
+          {(t.progress.length > 0 || t.newRequirements.length === 0) && (
+            <CommentsBrief items={t.progress} />
+          )}
         </Panel>
         <Panel title="最近决策">
           <CommentsBrief items={t.decisions} />

@@ -9,7 +9,7 @@ export function Topics() {
   const [show, setShow] = useState(false);
   return (
     <>
-      <PageTitle title="Topics" subtitle="按方向组织团队的需求和零散任务" />
+      <PageTitle title="Topic" subtitle="按方向组织团队的需求和零散任务" />
       <Quick kind="topic" />
       <label className="check">
         <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />{' '}
