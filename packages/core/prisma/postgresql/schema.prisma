@@ -1,150 +1,309 @@
+// VSpace 数据模型。只使用 Prisma 的通用字段类型，SQLite 与 PostgreSQL 共用这一份 schema。
+// 枚举值存为字符串，取值范围由 src/contracts/enums.ts 约束；结构化数据存为 JSON 字符串。
+// datasource.provider 由 scripts/db.mjs 按 DB_PROVIDER 替换后生成到 prisma/<provider>/。
+
 generator client {
   provider = "prisma-client-js"
 }
+
 datasource db {
   provider = "postgresql"
-  url = env("DATABASE_URL")
+  url      = env("DATABASE_URL")
 }
+
 model User {
- id String @id
- imId String @unique
- name String
- avatar String?
- email String?
- timezone String @default("Asia/Shanghai")
- notificationsEnabled Boolean @default(true)
+  id            String   @id @default(cuid())
+  imUserId      String   @unique
+  name          String
+  avatarUrl     String?
+  email         String?
+  tenantKey     String?
+  timezone      String   @default("Asia/Shanghai")
+  notifyEnabled Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessions  Session[]
+  apiTokens ApiToken[]
 }
-model Node {
- id String @id
- kind String
- title String
- description String?
- searchText String?
- status String
- topicId String?
- requirementId String?
- type String?
- priority String?
- ownerId String?
- assigneeId String?
- reviewerId String?
- participantIds Json
- blocked Boolean
- blockedReason String?
- conclusion String?
- chatId String?
- planStart String?
- planEnd String?
- actualStart DateTime?
- actualEnd DateTime?
- previousStatus String?
- delayCount Int
- archived Boolean
- createdAt DateTime
- createdBy String
- source String
- updatedAt DateTime
- updatedBy String
- lastActivityAt DateTime
+
+model Session {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }
-model Comment {
- id String @id
- nodeId String
- nodeKind String
- parentId String?
- authorId String
- source String
- content String
- links Json
- mentions Json
- decision Boolean
- decisionAt DateTime?
- decisionBy Json
- supersededBy String?
- resolved Boolean
- retracted Boolean
- system Boolean
- payload Json?
- createdAt DateTime
- createdBy String
- updatedAt DateTime
- updatedBy String
- lastActivityAt DateTime
+
+// 个人访问凭证：CLI 设备码登录和 MCP OAuth 授权都会签发一条。
+model ApiToken {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id])
+  kind             String
+  clientName       String
+  tokenHash        String    @unique
+  refreshTokenHash String?   @unique
+  expiresAt        DateTime?
+  lastUsedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+
+  @@index([userId])
 }
-model CommentVersion {
- id String @id
- commentId String
- content String
- at DateTime
- actorId String
+
+model DeviceCode {
+  id             String   @id @default(cuid())
+  deviceCodeHash String   @unique
+  userCode       String   @unique
+  clientName     String
+  status         String
+  userId         String?
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
 }
-model Tag {
- id String @id
- name String @unique
- color String?
- description String?
- archived Boolean
- mergedInto String?
- createdAt DateTime
- createdBy String
- source String
- updatedAt DateTime
- updatedBy String
- lastActivityAt DateTime
+
+model OAuthClient {
+  id           String   @id
+  name         String
+  redirectUris String
+  createdAt    DateTime @default(now())
 }
-model TagChange {
- id String @id
- tagId String
- action String
- payload Json
- actorId String
- source String
- at DateTime
+
+model OAuthCode {
+  codeHash      String    @id
+  clientId      String
+  userId        String
+  redirectUri   String
+  codeChallenge String
+  expiresAt     DateTime
+  usedAt        DateTime?
+  createdAt     DateTime  @default(now())
 }
-model NodeTag {
- id String @id
- nodeId String
- tagId String
- active Boolean
- @@unique([nodeId, tagId])
+
+model Topic {
+  id             String   @id @default(cuid())
+  name           String
+  description    String   @default("")
+  ownerId        String?
+  chatId         String?
+  archived       Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  createdById    String
+  createdVia     String
+  updatedAt      DateTime @default(now())
+  updatedById    String
+  lastActivityAt DateTime @default(now())
 }
+
+model Idea {
+  id             String   @id @default(cuid())
+  title          String
+  description    String   @default("")
+  proposerId     String
+  status         String
+  conclusion     String   @default("")
+  createdAt      DateTime @default(now())
+  createdById    String
+  createdVia     String
+  updatedAt      DateTime @default(now())
+  updatedById    String
+  lastActivityAt DateTime @default(now())
+}
+
+model Requirement {
+  id               String    @id @default(cuid())
+  title            String
+  description      String    @default("")
+  topicId          String?
+  type             String
+  priority         String
+  status           String
+  pausedFrom       String?
+  blocked          Boolean   @default(false)
+  blockedReason    String?
+  blockedAt        DateTime?
+  ownerId          String?
+  chatId           String?
+  plannedStartDate String?
+  dueDate          String?
+  delayCount       Int       @default(0)
+  actualStartAt    DateTime?
+  actualDoneAt     DateTime?
+  createdAt        DateTime  @default(now())
+  createdById      String
+  createdVia       String
+  updatedAt        DateTime  @default(now())
+  updatedById      String
+  lastActivityAt   DateTime  @default(now())
+
+  @@index([topicId])
+  @@index([status])
+}
+
+model RequirementParticipant {
+  requirementId String
+  userId        String
+
+  @@id([requirementId, userId])
+}
+
+model RequirementSourceIdea {
+  requirementId String
+  ideaId        String
+
+  @@id([requirementId, ideaId])
+  @@index([ideaId])
+}
+
+model Task {
+  id             String    @id @default(cuid())
+  title          String
+  description    String    @default("")
+  requirementId  String?
+  topicId        String?
+  type           String
+  priority       String
+  status         String
+  blocked        Boolean   @default(false)
+  blockedReason  String?
+  blockedAt      DateTime?
+  assigneeId     String?
+  reviewerId     String?
+  dueDate        String?
+  delayCount     Int       @default(0)
+  actualStartAt  DateTime?
+  actualDoneAt   DateTime?
+  createdAt      DateTime  @default(now())
+  createdById    String
+  createdVia     String
+  updatedAt      DateTime  @default(now())
+  updatedById    String
+  lastActivityAt DateTime  @default(now())
+
+  @@index([requirementId])
+  @@index([topicId])
+  @@index([assigneeId])
+}
+
+// 双向关联；写入时把 (a, b) 按 "类型:ID" 字典序排好，保证同一对只存一条。
 model Link {
- id String @id
- leftId String
- rightId String
- active Boolean
- @@unique([leftId, rightId])
+  id          String   @id @default(cuid())
+  aType       String
+  aId         String
+  bType       String
+  bId         String
+  createdAt   DateTime @default(now())
+  createdById String
+
+  @@unique([aType, aId, bType, bId])
+  @@index([bType, bId])
 }
-model IdeaSource {
- id String @id
- ideaId String
- requirementId String
+
+model Tag {
+  id           String   @id @default(cuid())
+  name         String   @unique
+  color        String?
+  description  String   @default("")
+  archived     Boolean  @default(false)
+  mergedIntoId String?
+  createdAt    DateTime @default(now())
+  createdById  String
+  updatedAt    DateTime @default(now())
 }
+
+model TagAssignment {
+  tagId    String
+  nodeType String
+  nodeId   String
+
+  @@id([tagId, nodeType, nodeId])
+  @@index([nodeType, nodeId])
+}
+
+model TagEvent {
+  id        String   @id @default(cuid())
+  tagId     String
+  kind      String
+  data      String
+  actorId   String
+  createdAt DateTime @default(now())
+
+  @@index([tagId])
+}
+
+model Comment {
+  id           String    @id @default(cuid())
+  nodeType     String
+  nodeId       String
+  parentId     String?
+  kind         String
+  authorId     String?
+  actorId      String?
+  via          String
+  clientName   String?
+  body         String    @default("")
+  links        String    @default("[]")
+  event        String?
+  isDecision   Boolean   @default(false)
+  decidedAt    DateTime?
+  supersededBy String?
+  resolved     Boolean   @default(false)
+  retracted    Boolean   @default(false)
+  editedAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([nodeType, nodeId, createdAt])
+  @@index([parentId])
+  @@index([isDecision, decidedAt])
+}
+
+model CommentVersion {
+  id        String   @id @default(cuid())
+  commentId String
+  body      String
+  links     String
+  createdAt DateTime @default(now())
+
+  @@index([commentId])
+}
+
+model CommentDecider {
+  commentId String
+  userId    String
+
+  @@id([commentId, userId])
+}
+
+model CommentMention {
+  commentId String
+  userId    String
+
+  @@id([commentId, userId])
+  @@index([userId])
+}
+
+// 记录某人最后一次打开某个节点的时间，用来标出"有新回复"。
+model NodeView {
+  userId   String
+  nodeType String
+  nodeId   String
+  viewedAt DateTime
+
+  @@id([userId, nodeType, nodeId])
+}
+
+// 与评论写入同一事务的通知事件；通知 worker 轮询处理。
 model Outbox {
- id String @id
- commentId String
- createdAt DateTime
- attempts Int
- deliveredAt DateTime?
- nextAttemptAt DateTime?
- leaseUntil DateTime?
- plannedAt DateTime?
- @@index([deliveredAt, nextAttemptAt])
-}
-model AuthRecord {
- id String @id
- kind String
- userId String?
- tokenHash String
- data Json?
- expiresAt DateTime
- revoked Boolean
-}
-model NotificationDelivery {
- id String @id
- outboxId String
- kind String
- recipient String
- deliveredAt DateTime?
- @@unique([outboxId, kind, recipient])
+  id            String   @id @default(cuid())
+  commentId     String
+  status        String   @default("pending")
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastError     String?
+  createdAt     DateTime @default(now())
+
+  @@index([status, nextAttemptAt])
 }

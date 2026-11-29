@@ -1,36 +1,41 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
-import { openDatabase } from '@vspace/core';
-import { createApp } from './app.js';
-import { createIMAdapter, OutboxWorker } from './notifications.js';
+import { createDb } from '@vspace/core';
+import { createApp } from './app.ts';
+import { loadConfig } from './config.ts';
+import { NoopAdapter, type ImAdapter } from './im/adapter.ts';
+import { FeishuAdapter } from './im/feishu.ts';
+import { startWorker } from './notify/worker.ts';
 
-const envFile = [
-  resolve(process.cwd(), '.env.local'),
-  resolve(process.cwd(), '../../.env.local'),
-].find(existsSync);
-if (envFile) process.loadEnvFile(envFile);
+// 仓库根目录的 .env.local / .env（已存在的环境变量优先）。
+const repoRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../..');
+for (const file of ['.env.local', '.env']) {
+  const path = resolve(repoRoot, file);
+  if (existsSync(path)) process.loadEnvFile(path);
+}
 
-const db = await openDatabase();
-const worker = new OutboxWorker(
-  db,
-  createIMAdapter(),
-  process.env.PUBLIC_URL || 'http://localhost:8787',
-);
-if (process.env.NOTIFICATIONS_ENABLED !== 'false') worker.start();
-const app = createApp(db, {
-  devLogin: process.env.AUTH_DEV_LOGIN === 'true',
-  production: process.env.NODE_ENV === 'production',
+const config = loadConfig();
+const defaultDist = resolve(fileURLToPath(new URL('.', import.meta.url)), '../../web/dist');
+if (!config.webDist && existsSync(defaultDist)) config.webDist = defaultDist;
+
+const db = createDb();
+const im: ImAdapter = config.feishu ? new FeishuAdapter(config.feishu) : new NoopAdapter();
+const app = createApp({ db, config, im });
+const stopWorker = startWorker({ db, im, publicUrl: config.publicUrl, enabled: config.notificationsEnabled });
+
+const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
+  console.log(`VSpace 已启动：${config.publicUrl}（端口 ${info.port}）`);
+  if (!config.feishu) console.log('未配置飞书应用：飞书登录与通知不可用。');
+  if (config.devLogin) console.log('开发登录已开启（AUTH_DEV_LOGIN）。');
+  if (!config.webDist) console.log('未找到网页构建产物，只提供 API；开发时请运行 pnpm dev。');
 });
-const server = serve({ fetch: app.fetch, port: Number(process.env.PORT ?? 8787) }, (info) =>
-  console.log(`VSpace listening on ${info.port}`),
-);
 
-for (const signal of ['SIGINT', 'SIGTERM'] as const)
-  process.once(signal, () => {
-    server.close();
-    void worker
-      .stop()
-      .then(() => db.close())
-      .finally(() => process.exit(0));
-  });
+const shutdown = () => {
+  stopWorker();
+  server.close();
+  void db.$disconnect().finally(() => process.exit(0));
+};
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

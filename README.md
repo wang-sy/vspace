@@ -1,57 +1,84 @@
 # VSpace
 
-团队自部署的需求协作空间，以 Topic、需求、任务、想法、标签、评论和决策组织工作；网页、REST、MCP 和 CLI 使用同一领域层。状态和排期变更写入结构化系统评论，评论事件通过 outbox 异步通知飞书，通知故障不阻塞业务写入。需求见 [spec](spec/01-overview.md)。
+团队自部署的需求协作空间。用 **Topic → 需求 → 任务** 组织正在做和要做的事，配合想法池、标签、评论和决策。网页、MCP、命令行共用同一套领域逻辑；所有变更都会写成人能读懂的系统评论，并通过飞书通知相关的人。
 
-## 本地开发
+需求与设计见 [spec](spec/01-overview.md)，页面说明见 [spec/03-pages.md](spec/03-pages.md)。
 
-需要 Node.js 22 或更新版本和 pnpm 10。默认 SQLite，安装后启动时自动执行迁移：
+## 本地运行
+
+需要 Node.js 22+ 和 pnpm 10。默认使用 SQLite（`data/vspace.sqlite`），启动时自动迁移。
 
 ```sh
 pnpm install
+pnpm db:seed          # 可选：写入示例团队数据
 AUTH_DEV_LOGIN=true pnpm dev
-# 可选：创建虚构示例数据
-pnpm db:seed
 ```
 
-访问 http://localhost:8787。开发登录只允许非生产环境，生产环境禁止开启。前端单独开发可运行 `pnpm --filter @vspace/web dev`，Vite 代理 API；完整校验运行 `pnpm typecheck && pnpm test && pnpm build`。生产构建的静态网页由服务端提供。
+打开 http://localhost:5173（前端开发服务器，接口代理到 8787），或先 `pnpm build` 再 `pnpm start` 后访问 http://localhost:8787。开发登录时输入任意用户名即可；示例数据里的成员是：周舟、林夏、许诺、陈默、沈清。
 
-## 配置与飞书
-
-仅在本机 `.env.local` 放置配置和凭证，变量名称及说明见 [.env.example](.env.example)，文件已被忽略。默认数据库为项目根目录的 SQLite；切换 PostgreSQL 时设置 `DB_PROVIDER=postgresql` 和 `DATABASE_URL`，执行 `pnpm db:migrate` 重新生成对应客户端并应用迁移。`PUBLIC_URL` 是外部可访问的服务地址。未设置飞书凭证时通知使用空适配器；`NOTIFICATIONS_ENABLED=false` 可关闭 worker。通知按评论规则计算接收人，发送失败按指数退避重试，已成功的接收人不会重复处理。飞书请求使用持久的消息幂等标识；崩溃时最终效果仍受飞书幂等有效期和服务可用性限制。
-
-在飞书开放平台创建自建应用并发布到目标企业，启用机器人，配置网页重定向 URL 为 `PUBLIC_URL/auth/feishu/callback`（本地默认 `http://localhost:8787/auth/feishu/callback`），并开通用户身份信息和以应用身份发送消息所需权限（`contact:user.base:readonly`、`im:message:send_as_bot`；具体授权界面与接口要求以飞书平台为准）。机器人需加入接收通知的群。将应用 ID 和密钥填入 `.env.local`，可设置 `FEISHU_TENANT_KEY` 限定企业；未设置时首次成功登录者的企业成为团队，初始化时应由团队成员登录。
-
-## MCP、CLI 与 Skill
-
-MCP Streamable HTTP 地址为 `PUBLIC_URL/mcp`，支持 OAuth 2.1 动态注册和 PKCE；客户端在浏览器使用飞书登录并授权。也支持个人 bearer token；授权服务器和资源元数据分别在 `/.well-known/oauth-authorization-server` 和 `/.well-known/oauth-protected-resource/mcp`。Agent 使用指南可从服务的 `/skill/SKILL.md` 下载，或查看 [Skill](packages/skill/SKILL.md)。
+校验：
 
 ```sh
-pnpm --filter @vspace/cli build
-npm install -g ./apps/cli
-vspace --server https://你的服务地址 login
-vspace reqs list --filter topicId=无 --json
-vspace tasks update <id> --data '{"status":"进行中"}'
+pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
-设备码登录后在浏览器确认。CLI 配置保存在 `~/.config/vspace/`；网页「我的」可查看和吊销个人 token。更多命令用 `vspace --help` 查看。
+## 配置
 
-## Docker Compose 部署
+把 [.env.example](.env.example) 复制为 `.env.local` 填写（该文件不会提交）。
 
-将 `.env.local` 填好：`POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB` 与 `DATABASE_URL` 需匹配，数据库主机使用 `postgres`；同时配置 `PUBLIC_URL` 和飞书凭证。凭证仅放 `.env.local`，不要提交。执行：
+- `PUBLIC_URL`：服务对外地址。
+- `SESSION_SECRET`：生产环境必填。
+- 数据库：默认 SQLite；切换 PostgreSQL 设置 `DB_PROVIDER=postgresql` 和 `DATABASE_URL`，再执行 `pnpm db:migrate`。
+
+### 飞书
+
+在飞书开放平台创建自建应用，填写 `FEISHU_APP_ID`、`FEISHU_APP_SECRET`，并在「安全设置 → 重定向 URL」添加：
+
+```
+<PUBLIC_URL>/auth/feishu/callback
+```
+
+本地即 `http://localhost:8787/auth/feishu/callback`。应用需要开启机器人能力以发送通知。未配置飞书时登录按钮不可用，通知自动关闭；通知失败不影响业务操作。
+
+## 部署
 
 ```sh
+cp .env.example .env.local   # 填写 PUBLIC_URL、SESSION_SECRET、飞书凭证、POSTGRES_*、DATABASE_URL
 docker compose -f deploy/docker-compose.yml up -d --build
-docker compose -f deploy/docker-compose.yml logs -f app
 ```
 
-应用等待 PostgreSQL 健康后启动，启动时执行版本化迁移；数据库数据保存在 Compose volume。外网部署应在反向代理配置 HTTPS 和回调地址。镜像中仅运行一个应用进程，部署多个副本时消息请求依赖飞书幂等能力，需关注重试及租约超时。
+## 让 Agent 使用
+
+**MCP**：在 Claude Code、Cursor 等客户端添加远程 MCP 服务器 `<PUBLIC_URL>/mcp`，首次连接会跳到网页授权。
+
+```sh
+claude mcp add --transport http vspace https://vspace.example.com/mcp
+```
+
+**命令行**（`apps/cli`，无第三方依赖）：
+
+```sh
+npm i -g ./apps/cli          # 或 node apps/cli/bin/vspace.mjs
+vspace login --server https://vspace.example.com
+vspace mine
+vspace idea add "每日挑战关卡"
+vspace task add "补充埋点文档" --req <需求ID>
+vspace status task <任务ID> done
+vspace call search '{"query":"分享"}'
+```
+
+**Skill**：[packages/skill/SKILL.md](packages/skill/SKILL.md) 告诉 Agent 何时用哪个工具、要遵守哪些规则。
+
+授权过的 MCP 客户端和命令行可以在网页「设置」里查看和撤销。
 
 ## 目录
 
-`packages/core` 领域层及 Prisma schema/迁移；`apps/server` REST、鉴权、MCP、通知；`apps/web` 网页；`apps/cli` 命令行；`packages/skill` Agent 指南；`deploy` 部署文件。
-
-## 已知限制
-
-个人时区和通知偏好尚未实现；页面和接口仍有与 spec 的功能差距，使用前应结合实际需求验收。飞书 OAuth 需要在应用后台完成权限和回调配置。
-
-[MIT License](LICENSE)
+```
+apps/server     Hono 服务：REST、MCP、OAuth / 设备码授权、飞书登录与通知
+apps/web        React 网页
+apps/cli        命令行
+packages/core   领域模型、Prisma、校验、事件描述
+packages/skill  给 Agent 的使用说明
+spec            需求、页面、决策记录
+deploy          Docker 部署
+```

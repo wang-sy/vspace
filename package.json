@@ -2,28 +2,31 @@
   "name": "vspace",
   "private": true,
   "packageManager": "pnpm@10.26.2",
+  "type": "module",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm db:migrate && pnpm --filter @vspace/server dev",
+    "postinstall": "node packages/core/scripts/db.mjs generate",
+    "dev": "pnpm db:migrate && pnpm --parallel --filter @vspace/server --filter @vspace/web dev",
     "build": "pnpm -r --if-present build",
+    "start": "pnpm db:migrate && node --import tsx apps/server/src/index.ts",
     "test": "vitest run",
     "typecheck": "pnpm -r --if-present typecheck",
-    "db:migrate": "pnpm --filter @vspace/core db:migrate",
-    "postinstall": "node packages/core/scripts/database.mjs generate",
-    "db:seed": "pnpm db:migrate && tsx packages/core/src/seed.ts",
     "lint": "eslint .",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "db:migrate": "node packages/core/scripts/db.mjs migrate",
+    "db:seed": "pnpm db:migrate && tsx packages/core/src/seed.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
     "globals": "^17.14.0",
     "prettier": "^3.10.1",
     "tsx": "^4.19.0",
-    "typescript": "^5.8.0",
+    "typescript": "^5.9.3",
     "typescript-eslint": "^8.74.0",
     "vitest": "^3.2.0"
   },

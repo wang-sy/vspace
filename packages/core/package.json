@@ -4,12 +4,12 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts/index.ts",
+    "./testing": "./src/testing.ts"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
-    "db:migrate": "node scripts/database.mjs migrate"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",

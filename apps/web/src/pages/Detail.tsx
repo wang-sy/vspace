@@ -1,295 +1,234 @@
-import { useEffect, useState } from 'react';
-import { Link, useParams, useLocation } from 'react-router-dom';
+// 详情页共用部件：可编辑标题、描述、阻塞、状态历史、关联、面包屑。
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import type { NodeRef, StatusPeriod } from '@vspace/core/contracts';
+import { REQUIREMENT_STATUS_LABELS, TASK_STATUS_LABELS } from '@vspace/core/contracts';
+import { api } from '../lib/api.ts';
+import { useAction } from '../lib/hooks.ts';
+import { duration, fullTime, relativeTime } from '../lib/time.ts';
+import { useReasonDialog } from '../components/Dialog.tsx';
+import { NodeLink } from '../components/feed.tsx';
+import { Icon } from '../components/Icon.tsx';
+import { Markdown } from '../components/Markdown.tsx';
+import { Button, StatusDot, Textarea } from '../components/ui.tsx';
 
-import type { Row } from '../components/shared';
-import {
-  labels,
-  Name,
-  useData,
-  useAction,
-  date,
-  Quick,
-  Status,
-  Badge,
-  Rows,
-  Panel,
-  ErrorBox,
-  CommentsBrief,
-  Fields,
-  TagPicker,
-  History,
-  AttachTask,
-  Related,
-  TopicBody,
-  CommentStream,
-} from '../components/shared';
-
-export function Detail() {
-  const { kind = '', id = '' } = useParams();
-  const location = useLocation();
-  const { data: d, error } = useData(`/api/${kind}/${id}`, !!labels[kind]);
-  const [tab, setTab] = useState('需求');
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [title, setTitle] = useState('');
-  const a = useAction();
-  const topics = useData('/api/topic');
-  useEffect(() => {
-    if (d && location.hash)
-      document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: 'smooth' });
-  }, [d, location.hash]);
-  if (!d) return <ErrorBox error={error} />;
-  const n = d.node;
-  const topic = ((topics.data as Row[]) || []).find((item) => item.id === n.topicId);
-  const blockedEvent = [...(d.comments as Row[])].reverse().find((item) => item.system && item.nodeId === n.id && item.payload?.field === 'blocked' && item.payload?.newValue === true);
-  const update = (patch: Row) =>
-    a.mutate({ path: `/api/${kind}/${id}`, method: 'PATCH', data: patch });
+export function Breadcrumb({ items }: { items: { label: string; to?: string }[] }) {
   return (
-    <>
-      <div className="breadcrumb">
-        <Link to={kind === 'topic' ? '/topics' : kind === 'idea' ? '/ideas' : '/pool'}>
-          ← 返回{kind === 'topic' ? ' Topic' : kind === 'idea' ? '想法池' : '需求池'}
-        </Link>
-      </div>
-      <div className="detail-head">
-        <div>
-          <div className="breadcrumb">
-            {topic && <><Link to={`/topic/${topic.id}`}>{topic.title}</Link> / </>}{labels[kind]}
-          </div>
-          {editingTitle ? (
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (title.trim()) update({ title: title.trim() });
-                setEditingTitle(false);
-              }}
-            >
-              <input
-                aria-label="编辑标题"
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                autoFocus
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') setEditingTitle(false);
-                }}
-              />
-              <button type="submit">保存</button>
-            </form>
+    <nav className="mb-3 flex min-w-0 flex-wrap items-center gap-1 text-[13px] text-ink-3">
+      {items.map((it, i) => (
+        <span key={i} className="flex min-w-0 items-center gap-1">
+          {i > 0 && <Icon name="chevronRight" size={12} />}
+          {it.to ? (
+            <Link to={it.to} className="truncate hover:text-ink">
+              {it.label}
+            </Link>
           ) : (
-            <h1>
-              <button
-                className="title-edit"
-                onClick={() => {
-                  setTitle(n.title);
-                  setEditingTitle(true);
-                }}
-              >
-                {n.title}
-              </button>
-            </h1>
+            <span className="truncate">{it.label}</span>
           )}
-          <div className="inline">
-            <Status n={n} />
-            {n.priority && (
-              <Badge tone={n.priority === 'P0' ? 'danger' : 'warm'}>{n.priority}</Badge>
-            )}
-            {n.blocked && <Badge tone="danger">阻塞：{n.blockedReason}</Badge>}
-            <span className="meta">最后活动 {date(n.lastActivityAt)}</span>
-          </div>
-        </div>
-        <details className="detail-menu">
-          <summary aria-label="更多操作">⋯</summary>
-          <button
-            className="text"
-            onClick={() => navigator.clipboard.writeText(window.location.href)}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+export function EditableTitle({ value, onSave }: { value: string; onSave: (v: string) => void }) {
+  const [text, setText] = useState(value);
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setText(value), [value]);
+  useEffect(() => {
+    const el = ref.current;
+    if (el) {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [text]);
+  const commit = () => {
+    const v = text.trim();
+    if (!v) setText(value);
+    else if (v !== value) onSave(v);
+  };
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={text}
+      aria-label="标题"
+      onChange={(e) => setText(e.target.value.replace(/\n/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          (e.target as HTMLTextAreaElement).blur();
+        }
+        if (e.key === 'Escape') {
+          setText(value);
+          (e.target as HTMLTextAreaElement).blur();
+        }
+      }}
+      className="-mx-1.5 w-[calc(100%+12px)] resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xl leading-snug font-semibold outline-none hover:border-line focus:border-accent-500"
+    />
+  );
+}
+
+export function TextBlock({
+  value,
+  onSave,
+  placeholder,
+  emptyText,
+  rows = 6,
+}: {
+  value: string;
+  onSave: (v: string) => void;
+  placeholder?: string;
+  emptyText: string;
+  rows?: number;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(value);
+  useEffect(() => {
+    if (!editing) setText(value);
+  }, [value, editing]);
+  if (editing) {
+    return (
+      <div>
+        <Textarea autoFocus rows={rows} value={text} onChange={(e) => setText(e.target.value)} placeholder={placeholder} />
+        <div className="mt-2 flex justify-end gap-2">
+          <Button size="sm" onClick={() => setEditing(false)}>
+            取消
+          </Button>
+          <Button
+            size="sm"
+            variant="primary"
+            onClick={() => {
+              if (text !== value) onSave(text);
+              setEditing(false);
+            }}
           >
-            复制链接
-          </button>
-        </details>
-      </div>
-      {n.blocked && (
-        <div className="warning" role="status">
-          已阻塞：{n.blockedReason || '未填写原因'}{blockedEvent && <> · <Name id={blockedEvent.payload.actor} /> 标记于 {date(blockedEvent.createdAt)}</>}
+            保存
+          </Button>
         </div>
-      )}
-      {kind === 'topic' ? (
-        <div className="detail-layout">
-          <div>
-            <TopicBody node={n} tab={tab} setTab={setTab} />
-            <Panel title="评论">
-              <CommentStream detail={d} />
-            </Panel>
-          </div>
-          <div>
-            <Panel title="基本信息">
-              <Fields n={n} update={update} />
-            </Panel>
-          </div>
+      </div>
+    );
+  }
+  return (
+    <div className="group relative">
+      {value.trim() ? (
+        <div onDoubleClick={() => setEditing(true)}>
+          <Markdown text={value} />
         </div>
       ) : (
-        <div className="detail-layout">
-          <div>
-            <Panel
-              title="描述"
-              aside={
-                <button
-                  className="text"
-                  onClick={() => {
-                    const description = prompt('编辑描述', n.description || '');
-                    if (description !== null) update({ description });
-                  }}
-                >
-                  编辑
-                </button>
-              }
-            >
-              <p className="prose">
-                {n.description || (
-                  <button
-                    className="text"
-                    onClick={() => {
-                      const description = prompt('添加描述');
-                      if (description) update({ description });
-                    }}
-                  >
-                    添加描述
-                  </button>
-                )}
-              </p>
-            </Panel>
-            {kind === 'idea' && (
-              <>
-                <Panel
-                  title="结论"
-                  aside={
-                    <button
-                      className="text"
-                      onClick={() => {
-                        const conclusion = prompt('填写结论', n.conclusion || '');
-                        if (conclusion) update({ conclusion, status: '已有结论' });
-                      }}
-                    >
-                      编辑结论
-                    </button>
-                  }
-                >
-                  <p>{n.conclusion || '讨论后在这里记录结论，保存会生成决策。'}</p>
-                  {d.sourceNodes.length ? (
-                    <div>
-                      已转为{' '}
-                      {d.sourceNodes.map((source: Row) => (
-                        <Link key={source.id} to={`/requirement/${source.id}`}>
-                          需求「{source.title}」
-                        </Link>
-                      ))}
-                    </div>
-                  ) : (
-                    <button
-                      className="secondary"
-                      onClick={async () => {
-                        const title = prompt('新需求标题');
-                        if (title)
-                          await a.mutateAsync({
-                            path: `/api/ideas/${id}/convert`,
-                            data: { title },
-                          });
-                      }}
-                    >
-                      转成需求
-                    </button>
-                  )}
-                </Panel>
-              </>
-            )}
-            {kind === 'requirement' && (
-              <>
-                <Panel title="任务" aside={<span className="meta">{d.tasks.length} 项</span>}>
-                  {['待上线', '灰度中', '已完成'].includes(n.status) && d.unfinishedTasks > 0 && (
-                    <div className="warning">还有 {d.unfinishedTasks} 个任务未完成</div>
-                  )}
-                  <Quick kind="task" extra={{ requirementId: id }} />
-                  <Rows items={d.tasks} />
-                  <AttachTask requirementId={id} />
-                </Panel>
-                <Panel title="决策摘要">
-                  <CommentsBrief
-                    items={d.comments.filter((c: Row) => c.decision && !c.supersededBy)}
-                  />
-                </Panel>
-              </>
-            )}
-            <Panel title="关联">
-              <Rows items={kind === 'idea' ? d.related : [...d.related, ...d.sourceNodes]} />
-              {d.related.map((r: Row) => (
-                <button
-                  className="text"
-                  key={r.id}
-                  onClick={() =>
-                    a.mutate({
-                      path: '/api/links',
-                      data: { leftId: n.id, rightId: r.id, active: false },
-                    })
-                  }
-                >
-                  解除与 {r.title} 的关联
-                </button>
-              ))}
-              <Related node={n} />
-            </Panel>
-            <Panel title="评论流">
-              <CommentStream detail={d} />
-            </Panel>
-          </div>
-          <div>
-            <Panel title="基本信息">
-              <Fields n={n} update={update} />
-              <TagPicker n={n} refs={d.tags} />
-            </Panel>
-            <Panel title="时间与历史">
-              <div className="facts">
-                <span>创建时间</span>
-                <b>{date(n.createdAt)}</b>
-                <span>计划开始</span>
-                <b>{n.planStart || '—'}</b>
-                <span>{kind === 'task' ? '计划完成' : '预计上线'}</span>
-                <b>{n.planEnd || '—'}</b>
-                <span>实际开始</span>
-                <b>{date(n.actualStart)}</b>
-                <span>实际完成</span>
-                <b>{date(n.actualEnd)}</b>
-                <span>延期次数</span>
-                <b>{n.delayCount}</b>
-              </div>
-              {kind === 'requirement' && (
-                <button
-                  className="text"
-                  onClick={() => {
-                    const planStart = prompt('计划开始（YYYY-MM-DD，留空清除）', n.planStart || '');
-                    if (planStart !== null) {
-                      const reason = prompt('变更原因（选填）') || undefined;
-                      update({ planStart: planStart || null, reason });
-                    }
-                  }}
-                >
-                  修改计划开始
-                </button>
-              )}
-              <button
-                className="text"
-                onClick={() => {
-                  const planEnd = prompt('计划日期（YYYY-MM-DD，留空清除）', n.planEnd || '');
-                  if (planEnd !== null) {
-                    const reason = prompt('变更原因（选填）') || undefined;
-                    update({ planEnd: planEnd || null, reason });
-                  }
-                }}
-              >
-                修改计划日期
-              </button>
-              <History id={id} />
-            </Panel>
-          </div>
-        </div>
+        <button type="button" onClick={() => setEditing(true)} className="w-full rounded-md border border-dashed border-line px-3 py-3 text-left text-sm text-ink-3 hover:border-accent-500 hover:text-accent-600">
+          {emptyText}
+        </button>
       )}
-    </>
+      {value.trim() && (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          className="absolute -top-1 right-0 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[12px] text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-line-2 hover:text-ink focus:opacity-100"
+        >
+          <Icon name="edit" size={12} /> 编辑
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** 阻塞提示条与切换按钮。 */
+export function useBlockControl(blocked: boolean, onChange: (patch: { blocked: boolean; blockedReason?: string }) => void) {
+  const [ask, dialog] = useReasonDialog();
+  const toggle = () => {
+    if (blocked) onChange({ blocked: false });
+    else
+      ask({
+        title: '标记为阻塞',
+        label: '卡在哪里？需要谁帮忙？',
+        placeholder: '例如：等待支付渠道开通测试账号',
+        required: true,
+        confirm: '标记阻塞',
+        onSubmit: (reason) => onChange({ blocked: true, blockedReason: reason }),
+      });
+  };
+  return { toggle, dialog };
+}
+
+export function BlockedBanner({ reason, at, onClear }: { reason: string | null; at: string | null; onClear: () => void }) {
+  return (
+    <div className="mb-4 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">
+      <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+      <div className="min-w-0 flex-1">
+        <span className="font-medium">阻塞中</span>
+        {at && <span className="ml-2 text-[12px] text-red-700/80">{relativeTime(at)}</span>}
+        {reason && <div className="mt-0.5 break-words whitespace-pre-wrap">{reason}</div>}
+      </div>
+      <button type="button" onClick={onClear} className="shrink-0 rounded px-2 py-0.5 text-[13px] hover:bg-red-100">
+        解除
+      </button>
+    </div>
+  );
+}
+
+export function StatusHistory({ items, kind }: { items: StatusPeriod[]; kind: 'requirement' | 'task' }) {
+  const labels: Record<string, string> = kind === 'requirement' ? REQUIREMENT_STATUS_LABELS : TASK_STATUS_LABELS;
+  if (items.length === 0) return <div className="text-[13px] text-ink-3">暂无记录</div>;
+  return (
+    <ol className="space-y-2">
+      {items.map((p, i) => (
+        <li key={i} className="flex items-center gap-2 text-[13px]">
+          <StatusDot status={p.status} />
+          <span className="w-14 shrink-0 text-ink-2">{labels[p.status] ?? p.status}</span>
+          <span className="truncate text-ink-3" title={fullTime(p.enteredAt)}>
+            {p.durationSeconds === null ? `${relativeTime(p.enteredAt)}进入，当前状态` : `停留 ${duration(p.durationSeconds)}`}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function LinkedNodes({ self, links }: { self: { type: string; id: string }; links: NodeRef[] }) {
+  const unlink = useAction((target: NodeRef) =>
+    api.post('/api/links/remove', { a: { type: self.type, id: self.id }, b: { type: target.type, id: target.id } }),
+  );
+  if (links.length === 0) return null;
+  return (
+    <ul className="space-y-1">
+      {links.map((l) => (
+        <li key={`${l.type}:${l.id}`} className="group flex items-center gap-2 text-sm">
+          <NodeLink node={l} className="min-w-0 flex-1 truncate" />
+          <button
+            type="button"
+            aria-label="取消关联"
+            onClick={() => unlink.mutate(l)}
+            className="rounded p-0.5 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-line-2 hover:text-ink"
+          >
+            <Icon name="x" size={12} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 详情页布局：桌面端属性在右侧；手机上属性紧跟标题，正文在后。 */
+export function DetailLayout({ header, main, side }: { header: ReactNode; main: ReactNode; side: ReactNode }) {
+  return (
+    <div className="flex items-start gap-10">
+      <div className="min-w-0 flex-1">
+        {header}
+        <div className="mb-6 lg:hidden">{side}</div>
+        {main}
+      </div>
+      <aside className="sticky top-6 hidden w-72 shrink-0 lg:block">{side}</aside>
+    </div>
+  );
+}
+
+export function SideBlock({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <div className="border-b border-line py-3 first:pt-0 last:border-b-0">
+      {title && <div className="mb-2 text-[12px] font-medium text-ink-3">{title}</div>}
+      {children}
+    </div>
   );
 }

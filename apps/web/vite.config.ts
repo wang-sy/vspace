@@ -1,14 +1,15 @@
-import { defineConfig } from 'vitest/config';
-import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite';
+
+const server = process.env.VSPACE_SERVER ?? 'http://localhost:8787';
+const proxied = ['/api', '/auth', '/mcp', '/oauth/authorize', '/oauth/token', '/oauth/register', '/.well-known'];
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
-    proxy: {
-      '/api': 'http://localhost:8787',
-      '/auth': 'http://localhost:8787',
-      '/skill': 'http://localhost:8787',
-    },
+    port: 5173,
+    proxy: Object.fromEntries(proxied.map((path) => [path, { target: server, changeOrigin: false }])),
   },
-  test: { environment: 'jsdom' },
+  build: { outDir: 'dist', emptyOutDir: true },
 });

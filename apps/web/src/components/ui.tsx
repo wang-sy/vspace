@@ -1,0 +1,447 @@
+// 基础界面元素。
+import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
+import { forwardRef } from 'react';
+import { Link } from 'react-router-dom';
+import type { NodeType, Priority, TagRef, UserRef } from '@vspace/core/contracts';
+import { PRIORITY_LABELS, statusLabel } from '@vspace/core/contracts';
+import { Icon, type IconName } from './Icon.tsx';
+import { fullTime, relativeTime } from '../lib/time.ts';
+
+export function cx(...parts: (string | false | null | undefined)[]) {
+  return parts.filter(Boolean).join(' ');
+}
+
+type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  size?: 'sm' | 'md';
+  icon?: IconName;
+};
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = 'secondary', size = 'md', icon, className, children, type = 'button', ...rest },
+  ref,
+) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:opacity-50',
+        size === 'sm' ? 'h-7 px-2.5 text-[13px]' : 'h-8 px-3 text-sm',
+        variant === 'primary' && 'bg-accent-600 text-white hover:bg-accent-700',
+        variant === 'secondary' && 'border border-line bg-white text-ink hover:bg-canvas',
+        variant === 'ghost' && 'text-ink-2 hover:bg-line-2 hover:text-ink',
+        variant === 'danger' && 'border border-red-200 bg-white text-red-600 hover:bg-red-50',
+        className,
+      )}
+      {...rest}
+    >
+      {icon && <Icon name={icon} size={size === 'sm' ? 14 : 16} />}
+      {children}
+    </button>
+  );
+});
+
+export function IconButton({
+  icon,
+  label,
+  className,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; label: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cx(
+        'inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line-2 hover:text-ink',
+        className,
+      )}
+      {...rest}
+    >
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
+  { className, ...rest },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      className={cx(
+        'h-8 w-full rounded-md border border-line bg-white px-2.5 text-sm outline-none placeholder:text-ink-3 focus:border-accent-500 focus:ring-2 focus:ring-accent-100',
+        className,
+      )}
+      {...rest}
+    />
+  );
+});
+
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(
+  function Textarea({ className, ...rest }, ref) {
+    return (
+      <textarea
+        ref={ref}
+        className={cx(
+          'w-full rounded-md border border-line bg-white px-2.5 py-2 text-sm leading-relaxed outline-none placeholder:text-ink-3 focus:border-accent-500 focus:ring-2 focus:ring-accent-100',
+          className,
+        )}
+        {...rest}
+      />
+    );
+  },
+);
+
+const AVATAR_COLORS = ['#3b7a63', '#5b6fb3', '#b0723a', '#8a5aa8', '#3d8aa3', '#a65959', '#6b7d3a'];
+
+export function Avatar({ user, size = 20 }: { user: UserRef | null; size?: number }) {
+  if (!user) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center justify-center rounded-full border border-dashed border-ink-3/60"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  if (user.avatarUrl) {
+    return (
+      <img
+        src={user.avatarUrl}
+        alt=""
+        className="shrink-0 rounded-full object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
+  // FNV-1a：按姓名取色，同一个人在各处颜色一致，不同人尽量错开
+  let hash = 2166136261;
+  for (const ch of user.name + user.id.slice(-4)) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return (
+    <span
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-medium text-white"
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(10, size * 0.45),
+        background: AVATAR_COLORS[hash % AVATAR_COLORS.length],
+      }}
+    >
+      {user.name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+export function UserChip({ user, empty = '未指定' }: { user: UserRef | null; empty?: string }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <Avatar user={user} size={18} />
+      <span className={cx('truncate', !user && 'text-ink-3')}>{user ? user.name : empty}</span>
+    </span>
+  );
+}
+
+type Tone = 'gray' | 'blue' | 'amber' | 'green' | 'red' | 'violet' | 'muted';
+
+const TONE_DOT: Record<Tone, string> = {
+  gray: 'bg-ink-3',
+  blue: 'bg-sky-500',
+  amber: 'bg-amber-500',
+  green: 'bg-accent-500',
+  red: 'bg-red-500',
+  violet: 'bg-violet-500',
+  muted: 'bg-line',
+};
+
+const STATUS_TONES: Record<string, Tone> = {
+  // 想法
+  open: 'gray',
+  discussing: 'blue',
+  concluded: 'violet',
+  converted: 'green',
+  closed: 'muted',
+  // 需求
+  backlog: 'gray',
+  planned: 'gray',
+  in_progress: 'blue',
+  reviewing: 'amber',
+  ready: 'violet',
+  rolling_out: 'violet',
+  done: 'green',
+  paused: 'muted',
+  cancelled: 'muted',
+  // 任务
+  todo: 'gray',
+  to_review: 'amber',
+};
+
+export function statusTone(status: string): Tone {
+  return STATUS_TONES[status] ?? 'gray';
+}
+
+export function StatusDot({ status }: { status: string }) {
+  return <span className={cx('inline-block h-2 w-2 shrink-0 rounded-full', TONE_DOT[statusTone(status)])} />;
+}
+
+export function StatusBadge({ type, status }: { type: NodeType; status: string }) {
+  const tone = statusTone(status);
+  return (
+    <span
+      className={cx(
+        'inline-flex shrink-0 items-center gap-1.5 text-[13px] whitespace-nowrap',
+        tone === 'muted' ? 'text-ink-3' : 'text-ink-2',
+      )}
+    >
+      <StatusDot status={status} />
+      {statusLabel(type, status)}
+    </span>
+  );
+}
+
+export function PriorityMark({ priority, showLow = false }: { priority: Priority; showLow?: boolean }) {
+  if (!showLow && (priority === 'P2' || priority === 'P3')) return null;
+  return (
+    <span
+      title={PRIORITY_LABELS[priority]}
+      className={cx(
+        'inline-flex h-[18px] shrink-0 items-center rounded px-1 text-[11px] leading-none font-semibold',
+        priority === 'P0' && 'bg-red-50 text-red-600',
+        priority === 'P1' && 'bg-amber-50 text-amber-700',
+        (priority === 'P2' || priority === 'P3') && 'bg-line-2 text-ink-3',
+      )}
+    >
+      {priority}
+    </span>
+  );
+}
+
+export function BlockedMark({ reason }: { reason?: string | null }) {
+  return (
+    <span
+      title={reason ? `阻塞：${reason}` : '阻塞'}
+      className="inline-flex h-[18px] shrink-0 items-center gap-0.5 rounded bg-red-50 px-1 text-[11px] leading-none font-medium text-red-600"
+    >
+      阻塞
+    </span>
+  );
+}
+
+export function TagChip({ tag, onRemove }: { tag: TagRef; onRemove?: () => void }) {
+  return (
+    <span className="inline-flex h-[20px] max-w-full items-center gap-1 rounded bg-line-2 pr-1 pl-1.5 text-[12px] text-ink-2">
+      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tag.color ?? '#9aa3ad' }} />
+      <Link to={`/tags/${tag.id}`} className="truncate hover:text-accent-600" onClick={(e) => e.stopPropagation()}>
+        {tag.name}
+      </Link>
+      {onRemove && (
+        <button
+          type="button"
+          aria-label={`移除标签 ${tag.name}`}
+          className="text-ink-3 hover:text-ink"
+          onClick={(e) => {
+            e.stopPropagation();
+            onRemove();
+          }}
+        >
+          <Icon name="x" size={12} />
+        </button>
+      )}
+    </span>
+  );
+}
+
+export function Time({ iso, className }: { iso: string; className?: string }) {
+  return (
+    <time dateTime={iso} title={fullTime(iso)} className={cx('whitespace-nowrap', className)}>
+      {relativeTime(iso)}
+    </time>
+  );
+}
+
+export function EmptyState({
+  icon = 'inbox',
+  title,
+  hint,
+  action,
+  compact,
+}: {
+  icon?: IconName;
+  title: string;
+  hint?: ReactNode;
+  action?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <div className={cx('flex flex-col items-center text-center', compact ? 'py-6' : 'py-14')}>
+      {!compact && (
+        <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-line-2 text-ink-3">
+          <Icon name={icon} size={20} />
+        </span>
+      )}
+      <div className={cx('text-ink-2', compact ? 'text-[13px]' : 'text-sm font-medium')}>{title}</div>
+      {hint && <div className="mt-1 max-w-sm text-[13px] text-ink-3">{hint}</div>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+export function Loading({ label = '加载中…' }: { label?: string }) {
+  return <div className="py-14 text-center text-[13px] text-ink-3">{label}</div>;
+}
+
+export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
+  const message = error instanceof Error ? error.message : '加载失败';
+  return (
+    <EmptyState
+      icon="alert"
+      title="没能加载出来"
+      hint={message}
+      action={onRetry && <Button onClick={onRetry}>重试</Button>}
+    />
+  );
+}
+
+export function Section({
+  title,
+  count,
+  action,
+  children,
+  className,
+}: {
+  title: ReactNode;
+  count?: number;
+  action?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}) {
+  return (
+    <section className={cx('mb-8', className)}>
+      <div className="mb-2 flex min-h-7 items-center gap-2">
+        <h2 className="text-[13px] font-semibold text-ink-2">{title}</h2>
+        {count !== undefined && <span className="text-[12px] text-ink-3">{count}</span>}
+        <div className="ml-auto flex items-center gap-1">{action}</div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+export function PageHeader({
+  title,
+  meta,
+  actions,
+  children,
+}: {
+  title: ReactNode;
+  meta?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <header className="mb-5">
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-xl leading-snug font-semibold break-words">{title}</h1>
+          {meta && <div className="mt-1 text-[13px] text-ink-3">{meta}</div>}
+        </div>
+        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      </div>
+      {children}
+    </header>
+  );
+}
+
+export function Tabs<T extends string>({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { value: T; label: string; count?: number }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
+      {tabs.map((tab) => (
+        <button
+          key={tab.value}
+          type="button"
+          onClick={() => onChange(tab.value)}
+          className={cx(
+            '-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 pt-1 pb-2 text-sm whitespace-nowrap',
+            value === tab.value
+              ? 'border-accent-600 font-medium text-ink'
+              : 'border-transparent text-ink-3 hover:text-ink-2',
+          )}
+        >
+          {tab.label}
+          {tab.count !== undefined && tab.count > 0 && <span className="text-[12px] text-ink-3">{tab.count}</span>}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Segmented<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string; icon?: IconName }[];
+  value: T;
+  onChange: (v: T) => void;
+}) {
+  return (
+    <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          title={o.label}
+          onClick={() => onChange(o.value)}
+          className={cx(
+            'inline-flex h-6 items-center gap-1 rounded px-2 text-[13px]',
+            value === o.value ? 'bg-white text-ink shadow-sm' : 'text-ink-3 hover:text-ink-2',
+          )}
+        >
+          {o.icon && <Icon name={o.icon} size={14} />}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Checkbox({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: ReactNode;
+}) {
+  return (
+    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-ink-2 select-none">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-3.5 w-3.5 accent-[#1f6f54]"
+      />
+      {label}
+    </label>
+  );
+}
+
+/** 详情页右侧属性栏的一行。 */
+export function Prop({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-8 items-start gap-3 py-0.5">
+      <div className="w-[72px] shrink-0 pt-1.5 text-[13px] text-ink-3">{label}</div>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}

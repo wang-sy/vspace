@@ -1,0 +1,123 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
+    Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --color-accent-50: #eef6f2;
+  --color-accent-100: #d7ebe2;
+  --color-accent-200: #b0d6c5;
+  --color-accent-500: #2f8a69;
+  --color-accent-600: #1f6f54;
+  --color-accent-700: #185a44;
+
+  --color-ink: #1d2129;
+  --color-ink-2: #4e5969;
+  --color-ink-3: #86909c;
+  --color-line: #e5e6eb;
+  --color-line-2: #f0f1f4;
+  --color-canvas: #f7f8fa;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #fff;
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+
+::selection {
+  background: var(--color-accent-100);
+}
+
+.prose-lite p {
+  margin: 0 0 0.5em;
+}
+.prose-lite p:last-child {
+  margin-bottom: 0;
+}
+.prose-lite ul,
+.prose-lite ol {
+  margin: 0 0 0.5em;
+  padding-left: 1.4em;
+}
+.prose-lite ul {
+  list-style: disc;
+}
+.prose-lite ol {
+  list-style: decimal;
+}
+.prose-lite h1,
+.prose-lite h2,
+.prose-lite h3 {
+  font-weight: 600;
+  margin: 0.8em 0 0.4em;
+}
+.prose-lite h1 {
+  font-size: 1.15em;
+}
+.prose-lite h2,
+.prose-lite h3 {
+  font-size: 1.05em;
+}
+.prose-lite code {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  background: var(--color-line-2);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.prose-lite pre {
+  background: var(--color-canvas);
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  overflow-x: auto;
+  margin: 0 0 0.5em;
+}
+.prose-lite pre code {
+  background: none;
+  padding: 0;
+}
+.prose-lite a {
+  color: var(--color-accent-600);
+}
+.prose-lite a:hover {
+  text-decoration: underline;
+}
+.prose-lite blockquote {
+  border-left: 3px solid var(--color-line);
+  padding-left: 10px;
+  color: var(--color-ink-2);
+  margin: 0 0 0.5em;
+}
+
+.highlight-flash {
+  animation: flash 2s ease-out;
+}
+@keyframes flash {
+  0%,
+  30% {
+    background: var(--color-accent-50);
+  }
+  100% {
+    background: transparent;
+  }
+}

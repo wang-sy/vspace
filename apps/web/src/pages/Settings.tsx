@@ -1,0 +1,132 @@
+// 设置：时区、通知、Agent 接入（MCP / 命令行）与已授权的访问令牌。
+import { useQuery } from '@tanstack/react-query';
+import type { ApiTokenView } from '@vspace/core/contracts';
+import { api } from '../lib/api.ts';
+import { useAction, useMe } from '../lib/hooks.ts';
+import { relativeTime } from '../lib/time.ts';
+import { Icon } from '../components/Icon.tsx';
+import { Page } from '../components/Layout.tsx';
+import { fieldButton, Picker } from '../components/Picker.tsx';
+import { toast } from '../components/toast.tsx';
+import { Avatar, Button, Checkbox, EmptyState, Loading, PageHeader, Prop, Section } from '../components/ui.tsx';
+
+function timezones(): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (k: string) => string[] };
+  return intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'America/Los_Angeles', 'UTC'];
+}
+
+function CodeLine({ text }: { text: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-md bg-canvas px-3 py-2 font-mono text-[13px]">
+      <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">{text}</span>
+      <button
+        type="button"
+        aria-label="复制"
+        className="shrink-0 rounded px-1.5 py-0.5 text-[12px] text-ink-3 hover:bg-line hover:text-ink"
+        onClick={() => {
+          void navigator.clipboard?.writeText(text).then(() => toast('已复制'));
+        }}
+      >
+        复制
+      </button>
+    </div>
+  );
+}
+
+export function SettingsPage() {
+  const me = useMe();
+  const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<ApiTokenView[]>('/api/tokens') });
+  const save = useAction((patch: { timezone?: string; notifyEnabled?: boolean }) => api.patch('/api/me', patch), { success: '已保存' });
+  const revoke = useAction((id: string) => api.del(`/api/tokens/${id}`), { success: '已撤销' });
+  const origin = window.location.origin;
+  if (!me.data) return <Loading />;
+  const m = me.data;
+
+  return (
+    <Page>
+      <PageHeader title="设置" />
+      <Section title="个人">
+        <div className="rounded-lg border border-line bg-white p-4">
+          <div className="mb-3 flex items-center gap-3">
+            <Avatar user={m} size={36} />
+            <div>
+              <div className="font-medium">{m.name}</div>
+              {m.email && <div className="text-[13px] text-ink-3">{m.email}</div>}
+            </div>
+          </div>
+          <Prop label="时区">
+            <Picker
+              button={
+                <>
+                  {m.timezone}
+                  <Icon name="chevronDown" size={12} className="text-ink-3" />
+                </>
+              }
+              buttonClassName={fieldButton}
+              searchable
+              options={timezones().map((z) => ({ value: z, label: z }))}
+              selected={[m.timezone]}
+              onPick={(timezone) => save.mutate({ timezone })}
+            />
+          </Prop>
+          <Prop label="飞书通知">
+            <div className="pt-1">
+              <Checkbox checked={m.notifyEnabled} onChange={(notifyEnabled) => save.mutate({ notifyEnabled })} label="被指派、需要验收、被 @ 时通过飞书通知我" />
+            </div>
+          </Prop>
+        </div>
+      </Section>
+
+      <Section title="让 Agent 使用 VSpace">
+        <div className="space-y-5 rounded-lg border border-line bg-white p-4 text-sm">
+          <div>
+            <div className="mb-1 flex items-center gap-2 font-medium">
+              <Icon name="bot" size={16} /> MCP（Claude、Cursor 等）
+            </div>
+            <p className="mb-2 text-[13px] text-ink-3">在 Agent 里添加一个远程 MCP 服务器，首次连接时会跳到这里请你授权。</p>
+            <CodeLine text={`${origin}/mcp`} />
+            <p className="mt-2 mb-1 text-[13px] text-ink-3">例如 Claude Code：</p>
+            <CodeLine text={`claude mcp add --transport http vspace ${origin}/mcp`} />
+          </div>
+          <div>
+            <div className="mb-1 flex items-center gap-2 font-medium">
+              <Icon name="terminal" size={16} /> 命令行
+            </div>
+            <p className="mb-2 text-[13px] text-ink-3">登录时终端会给出一个验证码，在浏览器里确认即可。</p>
+            <div className="space-y-1.5">
+              <CodeLine text={`vspace login --server ${origin}`} />
+              <CodeLine text="vspace mine" />
+              <CodeLine text={'vspace idea add "想法标题"'} />
+            </div>
+          </div>
+        </div>
+      </Section>
+
+      <Section title="已授权的访问" count={tokens.data?.length}>
+        {tokens.isLoading ? (
+          <Loading />
+        ) : !tokens.data?.length ? (
+          <EmptyState compact icon="bot" title="还没有授权过 Agent 或命令行" />
+        ) : (
+          <div className="divide-y divide-line rounded-lg border border-line bg-white">
+            {tokens.data.map((t) => (
+              <div key={t.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                <Icon name={t.kind === 'mcp' ? 'bot' : 'terminal'} size={16} className="text-ink-3" />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{t.clientName}</div>
+                  <div className="text-[12px] text-ink-3">
+                    {t.kind === 'mcp' ? 'MCP' : '命令行'} · 授权于 {relativeTime(t.createdAt)}
+                    {t.lastUsedAt ? ` · 最近使用 ${relativeTime(t.lastUsedAt)}` : ' · 尚未使用'}
+                  </div>
+                </div>
+                <Button size="sm" variant="danger" onClick={() => revoke.mutate(t.id)}>
+                  撤销
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Section>
+    </Page>
+  );
+}

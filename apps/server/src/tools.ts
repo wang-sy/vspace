@@ -1,0 +1,216 @@
+// Agent 能力的唯一定义：MCP 工具和 CLI（POST /api/tools/:name）都从这里取。
+import * as core from '@vspace/core';
+import type { Ctx } from '@vspace/core';
+import { z } from 'zod';
+
+export interface Tool {
+  name: string;
+  description: string;
+  input: z.AnyZodObject;
+  run(ctx: Ctx, input: unknown): Promise<unknown>;
+}
+
+function tool<S extends z.AnyZodObject>(
+  name: string,
+  description: string,
+  input: S,
+  run: (ctx: Ctx, input: z.infer<S>) => Promise<unknown>,
+): Tool {
+  return { name, description, input, run: (ctx, raw) => run(ctx, input.parse(raw)) };
+}
+
+const byId = (what: string) => z.object({ id: z.string().min(1).describe(`${what} ID`) });
+
+export const tools: Tool[] = [
+  // ---------- 看全局 ----------
+  tool(
+    'get_dashboard',
+    '团队概览：每个人在做的需求和任务、被阻塞的事项、即将上线的需求、最近进展和最近决策。传 topicId 只看某个 Topic。',
+    z.object({ topicId: z.string().optional().describe('Topic ID；不传看全部') }),
+    (ctx, input) => core.overview(ctx, input),
+  ),
+  tool(
+    'list_my_items',
+    '我的待办：等我验收的任务、我在做的任务、我负责的需求、我被卡住的事项、@我的评论、我提的想法。',
+    z.object({}),
+    (ctx) => core.myItems(ctx),
+  ),
+  tool(
+    'search',
+    '按关键词搜索 Topic、想法、需求、任务（标题和描述）。',
+    core.searchInput,
+    (ctx, input) => core.search(ctx, input),
+  ),
+  tool('list_users', '列出团队成员，用于查用户 ID。', core.listUsersInput, (ctx, input) =>
+    core.listUsers(ctx, input),
+  ),
+
+  // ---------- Topic ----------
+  tool('list_topics', '列出所有 Topic（长期方向）及其进行中需求数、阻塞数、未完成任务数。', z.object({ includeArchived: z.boolean().optional() }), (ctx, input) =>
+    core.listTopics(ctx, input),
+  ),
+  tool('get_topic', '查看一个 Topic 的详情。', byId('Topic'), (ctx, input) => core.getTopic(ctx, input.id)),
+
+  // ---------- 想法 ----------
+  tool('list_ideas', '列出想法池里的想法。默认不含已转需求和已关闭的。', core.listIdeasInput, (ctx, input) =>
+    core.listIdeas(ctx, input),
+  ),
+  tool('get_idea', '查看想法详情（含结论、转出的需求）。评论用 list_comments 查。', byId('想法'), (ctx, input) =>
+    core.getIdea(ctx, input.id),
+  ),
+  tool('create_idea', '提一个想法到想法池。还没想清楚要不要做的事放这里。', core.createIdeaInput, (ctx, input) =>
+    core.createIdea(ctx, input),
+  ),
+  tool(
+    'update_idea',
+    '更新想法：标题、描述、标签、状态、结论。状态改为已有结论或已关闭时要写结论，结论会记为决策。',
+    core.updateIdeaInput,
+    (ctx, input) => core.updateIdea(ctx, input),
+  ),
+  tool(
+    'convert_idea',
+    '把想法转成一个或多个需求；想法状态变为已转需求，并与新需求互相关联。Topic 可以不填。',
+    core.convertIdeaInput,
+    (ctx, input) => core.convertIdea(ctx, input),
+  ),
+
+  // ---------- 需求 ----------
+  tool(
+    'list_requirements',
+    '列出需求。可按 Topic（none 表示未归类）、状态、类型、优先级、负责人、参与人、标签、是否阻塞、预计上线日期筛选。默认不含已完成、已取消。',
+    core.listRequirementsInput,
+    (ctx, input) => core.listRequirements(ctx, input),
+  ),
+  tool(
+    'get_requirement',
+    '查看需求详情：任务、决策、状态停留时长、关联项、来源想法。完整讨论用 list_comments 查。',
+    byId('需求'),
+    (ctx, input) => core.getRequirement(ctx, input.id),
+  ),
+  tool('create_requirement', '新建需求。Topic 拿不准可以不填，留在未归类。', core.createRequirementInput, (ctx, input) =>
+    core.createRequirement(ctx, input),
+  ),
+  tool(
+    'update_requirement',
+    '更新需求：任何字段、状态、阻塞。暂停和取消必须写原因；改预计上线日期建议写原因。',
+    core.updateRequirementInput,
+    (ctx, input) => core.updateRequirement(ctx, input),
+  ),
+
+  // ---------- 任务 ----------
+  tool(
+    'list_tasks',
+    '列出任务。可按需求、Topic（none 表示不挂）、执行人、验收人、状态、类型、标签、是否阻塞筛选。默认不含已完成、已取消。',
+    core.listTasksInput,
+    (ctx, input) => core.listTasks(ctx, input),
+  ),
+  tool('get_task', '查看任务详情。', byId('任务'), (ctx, input) => core.getTask(ctx, input.id)),
+  tool(
+    'create_task',
+    '新建任务。可以挂在需求下、直接挂在 Topic 下，或都不挂。零碎事直接建任务，不必先建需求。',
+    core.createTaskInput,
+    (ctx, input) => core.createTask(ctx, input),
+  ),
+  tool(
+    'update_task',
+    '更新任务：任何字段、状态、阻塞。任务提交验收（to_review）会通知验收人；需求状态会随任务自动推进。',
+    core.updateTaskInput,
+    (ctx, input) => core.updateTask(ctx, input),
+  ),
+
+  // ---------- 关联 ----------
+  tool('link', '把两个节点互相关联（双向）。', core.linkInput, async (ctx, input) => {
+    await core.link(ctx, input);
+    return { ok: true };
+  }),
+  tool('unlink', '解除两个节点的关联。', core.linkInput, async (ctx, input) => {
+    await core.unlink(ctx, input);
+    return { ok: true };
+  }),
+
+  // ---------- 标签 ----------
+  tool('list_tags', '列出标签及使用次数。打标签前先查，尽量复用已有标签。', core.listTagsInput, (ctx, input) =>
+    core.listTags(ctx, input),
+  ),
+  tool('create_tag', '新建标签。', core.createTagInput, (ctx, input) => core.createTag(ctx, input)),
+  tool('update_tag', '修改标签名称、颜色、说明，或归档。', core.updateTagInput, (ctx, input) =>
+    core.updateTag(ctx, input),
+  ),
+  tool('merge_tags', '把一个标签合并到另一个：所有打了来源标签的条目改为目标标签，来源标签归档。', core.mergeTagsInput, (ctx, input) =>
+    core.mergeTags(ctx, input),
+  ),
+  tool('list_by_tags', '列出同时带有这些标签的想法、需求、任务。', core.listByTagsInput, (ctx, input) =>
+    core.listByTags(ctx, input),
+  ),
+
+  // ---------- 评论与决策 ----------
+  tool(
+    'list_comments',
+    '列出一个节点的评论与变更记录（按时间正序，回复挂在顶层评论下）。',
+    core.listCommentsInput,
+    (ctx, input) => core.listComments(ctx, input),
+  ),
+  tool(
+    'add_comment',
+    '在想法、需求、任务或 Topic 下评论，或回复某条评论。可以 @人、附链接、标记为决策。',
+    core.addCommentInput,
+    (ctx, input) => core.addComment(ctx, input),
+  ),
+  tool('edit_comment', '编辑自己的评论，保留历史版本。', core.editCommentInput, (ctx, input) =>
+    core.editComment(ctx, input),
+  ),
+  tool('retract_comment', '撤回自己的评论。', byId('评论'), (ctx, input) => core.retractComment(ctx, input.id)),
+  tool(
+    'mark_decision',
+    '把一条评论标记为决策或取消标记；可以补充拍板时间、决策人，或指出被哪条新决策推翻。',
+    core.markDecisionInput,
+    (ctx, input) => core.markDecision(ctx, input),
+  ),
+  tool(
+    'resolve_comment',
+    '把一条顶层评论的讨论标记为已解决或重新打开。',
+    z.object({ id: z.string().min(1), resolved: z.boolean() }),
+    (ctx, input) => core.resolveComment(ctx, input.id, input.resolved),
+  ),
+  tool('get_comment_thread', '查看一条评论及其全部回复。', byId('评论'), (ctx, input) =>
+    core.getCommentThread(ctx, input.id),
+  ),
+  tool(
+    'list_decisions',
+    '查决策记录。可按节点、Topic（含其下需求和任务）、标签、决策人、时间范围、关键词筛选。',
+    core.listDecisionsInput,
+    (ctx, input) => core.listDecisions(ctx, input),
+  ),
+  tool(
+    'get_history',
+    '查看一个节点的变更历史（谁在什么时候改了什么）；可只看某个字段。',
+    core.historyInput,
+    (ctx, input) => core.history(ctx, input),
+  ),
+];
+
+export const toolMap = new Map(tools.map((t) => [t.name, t]));
+
+const LABELS: Record<string, string> = {
+  ...core.REQUIREMENT_STATUS_LABELS,
+  ...core.TASK_STATUS_LABELS,
+  ...core.IDEA_STATUS_LABELS,
+};
+const TYPE_LABELS: Record<string, string> = {
+  ...core.NODE_TYPE_LABELS,
+  ...core.REQUIREMENT_TYPE_LABELS,
+  ...core.TASK_TYPE_LABELS,
+};
+
+/** 给 Agent 的输出附上中文名称：status 旁边加 statusLabel，type 旁边加 typeLabel。 */
+export function withLabels(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withLabels);
+  if (!value || typeof value !== 'object') return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(value)) {
+    out[key] = withLabels(v);
+    if (key === 'status' && typeof v === 'string' && LABELS[v]) out.statusLabel = LABELS[v];
+    if (key === 'type' && typeof v === 'string' && TYPE_LABELS[v]) out.typeLabel = TYPE_LABELS[v];
+  }
+  return out;
+}

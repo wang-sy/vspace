@@ -1,0 +1,237 @@
+import { createHash, randomBytes } from 'node:crypto';
+import * as core from '@vspace/core';
+import { createTestDb } from '@vspace/core/testing';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.ts';
+import { loadConfig } from '../src/config.ts';
+import { NoopAdapter } from '../src/im/adapter.ts';
+import { processOutbox } from '../src/notify/worker.ts';
+
+type App = ReturnType<typeof createApp>;
+
+let db: core.Db;
+let app: App;
+let im: NoopAdapter;
+const config = loadConfig({ PUBLIC_URL: 'http://vspace.test', AUTH_DEV_LOGIN: 'true' });
+
+beforeAll(async () => {
+  db = await createTestDb();
+  im = new NoopAdapter();
+  app = createApp({ db, config, im });
+});
+
+async function login(username: string): Promise<string> {
+  const res = await app.request('/auth/dev-login', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ username }),
+  });
+  expect(res.status).toBe(200);
+  const cookie = res.headers.get('set-cookie') ?? '';
+  return cookie.split(';')[0]!;
+}
+
+function json(cookieOrToken: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): RequestInit {
+  const auth: Record<string, string> = cookieOrToken.startsWith('vs_')
+    ? { authorization: `Bearer ${cookieOrToken}` }
+    : { cookie: cookieOrToken };
+  return {
+    method,
+    headers: { 'content-type': 'application/json', ...auth },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
+}
+
+describe('REST', () => {
+  it('requires login', async () => {
+    const res = await app.request('/api/topics');
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: { code: 'unauthorized', message: '请先登录' } });
+  });
+
+  it('creates and lists topics, requirements and tasks', async () => {
+    const cookie = await login('alice');
+    const topic = (await (await app.request('/api/topics', json(cookie, { name: '增长' }))).json()) as core.Topic;
+    const req = await app.request('/api/requirements', json(cookie, { title: '新用户引导', topicId: topic.id, tags: ['新手'] }));
+    expect(req.status).toBe(201);
+    const created = (await req.json()) as core.RequirementDetail;
+    expect(created.topic?.name).toBe('增长');
+
+    const list = (await (await app.request(`/api/requirements?topicId=${topic.id}&status=backlog`, json(cookie))).json()) as core.RequirementSummary[];
+    expect(list.map((r) => r.title)).toEqual(['新用户引导']);
+
+    const patched = await app.request(`/api/requirements/${created.id}`, json(cookie, { status: 'paused' }, 'PATCH'));
+    expect(patched.status).toBe(400);
+    expect(((await patched.json()) as { error: { message: string } }).error.message).toContain('原因');
+
+    const task = await app.request('/api/tasks', json(cookie, { title: '画引导页', requirementId: created.id }));
+    expect(task.status).toBe(201);
+    const unclassified = (await (await app.request('/api/tasks?topicId=none', json(cookie))).json()) as unknown[];
+    expect(unclassified).toHaveLength(0);
+  });
+
+  it('returns 404 for unknown resources', async () => {
+    const cookie = await login('alice');
+    const res = await app.request('/api/requirements/nope', json(cookie));
+    expect(res.status).toBe(404);
+  });
+});
+
+describe('CLI device login and tools', () => {
+  it('issues a token after approval and calls tools', async () => {
+    const start = (await (await app.request('/api/device/code', json('', { clientName: 'vspace CLI' }))).json()) as {
+      deviceCode: string;
+      userCode: string;
+    };
+    const pending = await app.request('/api/device/token', json('', { deviceCode: start.deviceCode }));
+    expect(((await pending.json()) as { error: string }).error).toBe('authorization_pending');
+
+    const cookie = await login('bob');
+    const info = await app.request(`/api/device/${start.userCode}`, json(cookie));
+    expect(((await info.json()) as { clientName: string }).clientName).toBe('vspace CLI');
+    expect((await app.request(`/api/device/${start.userCode}/approve`, json(cookie, {}))).status).toBe(200);
+
+    const done = (await (await app.request('/api/device/token', json('', { deviceCode: start.deviceCode }))).json()) as {
+      accessToken: string;
+      user: { name: string };
+    };
+    expect(done.user.name).toBe('bob');
+    const again = await app.request('/api/device/token', json('', { deviceCode: start.deviceCode }));
+    expect(again.status).toBe(400);
+
+    const created = await app.request('/api/tools/create_task', json(done.accessToken, { title: '修登录' }));
+    const task = (await created.json()) as { status: string; statusLabel: string; createdVia: string };
+    expect(task.statusLabel).toBe('待开始');
+    expect(task.createdVia).toBe('agent');
+
+    const bad = await app.request('/api/tools/create_task', json(done.accessToken, {}));
+    expect(bad.status).toBe(400);
+
+    const tokens = (await (await app.request('/api/tokens', json(cookie))).json()) as { id: string }[];
+    expect(tokens).toHaveLength(1);
+    await app.request(`/api/tokens/${tokens[0]!.id}`, { method: 'DELETE', headers: { cookie } });
+    const revoked = await app.request('/api/tools/list_tasks', json(done.accessToken, {}));
+    expect(revoked.status).toBe(401);
+  });
+});
+
+describe('MCP with OAuth', () => {
+  it('runs the full authorization code + PKCE flow and calls a tool', async () => {
+    const unauth = await app.request('/mcp', { method: 'POST' });
+    expect(unauth.status).toBe(401);
+    expect(unauth.headers.get('www-authenticate')).toContain('oauth-protected-resource');
+
+    const meta = (await (await app.request('/.well-known/oauth-authorization-server')).json()) as {
+      registration_endpoint: string;
+    };
+    expect(meta.registration_endpoint).toBe('http://vspace.test/oauth/register');
+
+    const reg = (await (
+      await app.request('/oauth/register', json('', { client_name: 'Claude', redirect_uris: ['http://127.0.0.1:9/cb'] }))
+    ).json()) as { client_id: string };
+
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    const params = {
+      response_type: 'code',
+      client_id: reg.client_id,
+      redirect_uri: 'http://127.0.0.1:9/cb',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+    };
+    const authorize = await app.request(`/oauth/authorize?${new URLSearchParams(params)}`);
+    expect(authorize.status).toBe(302);
+    expect(authorize.headers.get('location')).toMatch(/^\/oauth\/consent\?/);
+
+    const cookie = await login('carol');
+    const decision = (await (await app.request('/api/oauth/decision', json(cookie, { ...params, approve: true }))).json()) as {
+      redirect: string;
+    };
+    const redirect = new URL(decision.redirect);
+    expect(redirect.searchParams.get('state')).toBe('xyz');
+
+    const form = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: redirect.searchParams.get('code')!,
+      code_verifier: verifier,
+      client_id: reg.client_id,
+      redirect_uri: params.redirect_uri,
+    });
+    const tokenRes = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    const token = (await tokenRes.json()) as { access_token: string; refresh_token: string };
+    expect(token.access_token).toMatch(/^vs_/);
+
+    const reuse = await app.request('/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    expect(reuse.status).toBe(400);
+
+    const mcp = (body: unknown, accessToken = token.access_token) =>
+      app.request('/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify(body),
+      });
+
+    const init = await mcp({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
+    });
+    expect(init.status).toBe(200);
+    const list = (await (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()) as {
+      result: { tools: { name: string }[] };
+    };
+    expect(list.result.tools.map((t) => t.name)).toContain('create_requirement');
+
+    const call = (await (
+      await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_idea', arguments: { title: '做个周报' } } })
+    ).json()) as { result: { content: { text: string }[] } };
+    const idea = JSON.parse(call.result.content[0]!.text) as { title: string; statusLabel: string };
+    expect(idea).toMatchObject({ title: '做个周报', statusLabel: '待讨论' });
+
+    const refreshed = (await (
+      await app.request('/oauth/token', json('', { grant_type: 'refresh_token', refresh_token: token.refresh_token }))
+    ).json()) as { access_token: string };
+    expect((await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/list' }, token.access_token)).status).toBe(401);
+    expect((await mcp({ jsonrpc: '2.0', id: 5, method: 'tools/list' }, refreshed.access_token)).status).toBe(200);
+  });
+});
+
+describe('notifications', () => {
+  it('notifies reviewer, new assignee and mentioned users but never the actor', async () => {
+    const userOf = async (name: string): Promise<core.Ctx> => {
+      const u = await core.upsertUser(db, { imUserId: `ou_${name}`, name });
+      return { db, actor: { userId: u.id, via: 'web', clientName: null } };
+    };
+    const lead = await userOf('lead');
+    const dev = await userOf('dev');
+    const qa = await userOf('qa');
+    await processOutbox({ db, im, publicUrl: config.publicUrl, enabled: true });
+    im.sent.length = 0;
+
+    const task = await core.createTask(lead, { title: '接入支付', assigneeId: dev.actor.userId, reviewerId: qa.actor.userId });
+    await core.updateTask(dev, { id: task.id, status: 'to_review' });
+    await core.addComment(dev, { node: { type: 'task', id: task.id }, body: '@lead 帮忙看下' });
+    await processOutbox({ db, im, publicUrl: config.publicUrl, enabled: true });
+
+    const titles = im.sent.map((s) => `${s.to} ${s.message.title}`);
+    expect(titles).toContain('user:ou_qa 任务「接入支付」等你验收');
+    expect(titles).toContain('user:ou_dev lead 把任务「接入支付」交给了你');
+    expect(titles).toContain('user:ou_lead dev 在任务「接入支付」中提到了你');
+    expect(titles.some((t) => t.startsWith('user:ou_dev') && t.includes('提到'))).toBe(false);
+    expect(im.sent.every((s) => s.message.link?.url.startsWith('http://vspace.test/tasks/'))).toBe(true);
+  });
+});

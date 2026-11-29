@@ -1,0 +1,370 @@
+// 把数据库记录组装成对外的 DTO。所有关联数据批量读取，避免 N+1 查询。
+import type { Comment as CommentRow, Idea, Requirement, Task, Topic as TopicRow } from '@prisma/client';
+import type {
+  Comment,
+  IdeaSummary,
+  NodeRef,
+  RequirementSummary,
+  StatusPeriod,
+  TagRef,
+  TaskSummary,
+  Topic,
+  TopicRef,
+  UserRef,
+} from '../contracts/dto.ts';
+import {
+  IDEA_CLOSED,
+  REQUIREMENT_CLOSED,
+  TASK_CLOSED,
+  type IdeaStatus,
+  type NodeType,
+  type Priority,
+  type RequirementStatus,
+  type RequirementType,
+  type TaskStatus,
+  type TaskType,
+  type Via,
+} from '../contracts/enums.ts';
+import { classifyLink, extractUrls } from '../contracts/links.ts';
+import type { Tx } from '../db.ts';
+import { parseEvent } from './journal.ts';
+import { findNodeRefs } from './refs.ts';
+
+export const iso = (date: Date) => date.toISOString();
+export const isoOrNull = (date: Date | null) => (date ? date.toISOString() : null);
+
+const unique = <T>(values: (T | null | undefined)[]) =>
+  [...new Set(values.filter((v): v is T => v !== null && v !== undefined))];
+
+export async function loadUsers(tx: Tx, ids: (string | null | undefined)[]) {
+  const users = await tx.user.findMany({
+    where: { id: { in: unique(ids) } },
+    select: { id: true, name: true, avatarUrl: true },
+  });
+  const map = new Map<string, UserRef>(users.map((u) => [u.id, u]));
+  return (id: string | null | undefined): UserRef | null => (id ? (map.get(id) ?? null) : null);
+}
+
+export async function loadTags(tx: Tx, nodeType: NodeType, ids: string[]) {
+  const assignments = await tx.tagAssignment.findMany({
+    where: { nodeType, nodeId: { in: ids } },
+  });
+  const tags = await tx.tag.findMany({
+    where: { id: { in: unique(assignments.map((a) => a.tagId)) } },
+    select: { id: true, name: true, color: true },
+    orderBy: { name: 'asc' },
+  });
+  const byId = new Map(tags.map((t) => [t.id, t]));
+  const result = new Map<string, TagRef[]>();
+  for (const a of assignments) {
+    const tag = byId.get(a.tagId);
+    if (!tag) continue;
+    result.set(a.nodeId, [...(result.get(a.nodeId) ?? []), tag]);
+  }
+  return (id: string) => result.get(id) ?? [];
+}
+
+async function loadTopicRefs(tx: Tx, ids: (string | null)[]) {
+  const topics = await tx.topic.findMany({
+    where: { id: { in: unique(ids) } },
+    select: { id: true, name: true },
+  });
+  const map = new Map<string, TopicRef>(topics.map((t) => [t.id, t]));
+  return (id: string | null) => (id ? (map.get(id) ?? null) : null);
+}
+
+const blockedFields = (row: { blocked: boolean; blockedReason: string | null; blockedAt: Date | null }) => ({
+  blocked: row.blocked,
+  blockedReason: row.blocked ? row.blockedReason : null,
+  blockedAt: row.blocked ? isoOrNull(row.blockedAt) : null,
+});
+
+export async function toRequirementSummaries(
+  tx: Tx,
+  rows: Requirement[],
+): Promise<RequirementSummary[]> {
+  const ids = rows.map((r) => r.id);
+  const [user, topic, tags, taskGroups] = await Promise.all([
+    loadUsers(tx, rows.map((r) => r.ownerId)),
+    loadTopicRefs(tx, rows.map((r) => r.topicId)),
+    loadTags(tx, 'requirement', ids),
+    tx.task.groupBy({
+      by: ['requirementId', 'status'],
+      where: { requirementId: { in: ids } },
+      _count: { _all: true },
+    }),
+  ]);
+  const counts = new Map<string, { total: number; done: number; open: number }>();
+  for (const group of taskGroups) {
+    if (!group.requirementId) continue;
+    const entry = counts.get(group.requirementId) ?? { total: 0, done: 0, open: 0 };
+    const n = group._count._all;
+    if (group.status !== 'cancelled') entry.total += n;
+    if (group.status === 'done') entry.done += n;
+    if (!TASK_CLOSED.includes(group.status as TaskStatus)) entry.open += n;
+    counts.set(group.requirementId, entry);
+  }
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    type: r.type as RequirementType,
+    priority: r.priority as Priority,
+    status: r.status as RequirementStatus,
+    topic: topic(r.topicId),
+    owner: user(r.ownerId),
+    tags: tags(r.id),
+    plannedStartDate: r.plannedStartDate,
+    dueDate: r.dueDate,
+    delayCount: r.delayCount,
+    taskCounts: counts.get(r.id) ?? { total: 0, done: 0, open: 0 },
+    ...blockedFields(r),
+    createdAt: iso(r.createdAt),
+    lastActivityAt: iso(r.lastActivityAt),
+  }));
+}
+
+export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary[]> {
+  const requirements = await tx.requirement.findMany({
+    where: { id: { in: unique(rows.map((t) => t.requirementId)) } },
+    select: { id: true, title: true, status: true, topicId: true },
+  });
+  const requirementById = new Map(requirements.map((r) => [r.id, r]));
+  const effectiveTopicId = (t: Task) =>
+    t.requirementId ? (requirementById.get(t.requirementId)?.topicId ?? null) : t.topicId;
+  const [user, topic, tags] = await Promise.all([
+    loadUsers(tx, rows.flatMap((t) => [t.assigneeId, t.reviewerId])),
+    loadTopicRefs(tx, rows.map(effectiveTopicId)),
+    loadTags(tx, 'task', rows.map((t) => t.id)),
+  ]);
+  return rows.map((t) => {
+    const requirement = t.requirementId ? requirementById.get(t.requirementId) : undefined;
+    return {
+      id: t.id,
+      title: t.title,
+      type: t.type as TaskType,
+      priority: t.priority as Priority,
+      status: t.status as TaskStatus,
+      requirement: requirement
+        ? { type: 'requirement', id: requirement.id, title: requirement.title, status: requirement.status }
+        : null,
+      topic: topic(effectiveTopicId(t)),
+      assignee: user(t.assigneeId),
+      reviewer: user(t.reviewerId),
+      tags: tags(t.id),
+      dueDate: t.dueDate,
+      ...blockedFields(t),
+      createdAt: iso(t.createdAt),
+      lastActivityAt: iso(t.lastActivityAt),
+    };
+  });
+}
+
+export async function toIdeaSummaries(tx: Tx, rows: Idea[]): Promise<IdeaSummary[]> {
+  const ids = rows.map((i) => i.id);
+  const [user, tags, commentGroups] = await Promise.all([
+    loadUsers(tx, rows.map((i) => i.proposerId)),
+    loadTags(tx, 'idea', ids),
+    tx.comment.groupBy({
+      by: ['nodeId'],
+      where: { nodeType: 'idea', nodeId: { in: ids }, kind: 'user', retracted: false },
+      _count: { _all: true },
+    }),
+  ]);
+  const commentCount = new Map(commentGroups.map((g) => [g.nodeId, g._count._all]));
+  return rows.map((i) => ({
+    id: i.id,
+    title: i.title,
+    status: i.status as IdeaStatus,
+    proposer: user(i.proposerId),
+    tags: tags(i.id),
+    commentCount: commentCount.get(i.id) ?? 0,
+    createdAt: iso(i.createdAt),
+    lastActivityAt: iso(i.lastActivityAt),
+  }));
+}
+
+export async function toTopics(tx: Tx, rows: TopicRow[]): Promise<Topic[]> {
+  const ids = rows.map((t) => t.id);
+  const openRequirementWhere = {
+    topicId: { in: ids },
+    status: { notIn: [...REQUIREMENT_CLOSED] },
+  };
+  const [user, requirements, directTasks] = await Promise.all([
+    loadUsers(tx, rows.map((t) => t.ownerId)),
+    tx.requirement.findMany({
+      where: openRequirementWhere,
+      select: { id: true, topicId: true, blocked: true },
+    }),
+    tx.task.findMany({
+      where: { topicId: { in: ids }, requirementId: null, status: { notIn: [...TASK_CLOSED] } },
+      select: { topicId: true, blocked: true },
+    }),
+  ]);
+  const requirementTopic = new Map(requirements.map((r) => [r.id, r.topicId]));
+  const requirementTasks = await tx.task.findMany({
+    where: { requirementId: { in: [...requirementTopic.keys()] }, status: { notIn: [...TASK_CLOSED] } },
+    select: { requirementId: true, blocked: true },
+  });
+  const counts = new Map(ids.map((id) => [id, { activeRequirements: 0, blocked: 0, openTasks: 0 }]));
+  for (const r of requirements) {
+    const entry = r.topicId ? counts.get(r.topicId) : undefined;
+    if (!entry) continue;
+    entry.activeRequirements += 1;
+    if (r.blocked) entry.blocked += 1;
+  }
+  const tasks = [
+    ...directTasks,
+    ...requirementTasks.map((t) => ({
+      topicId: t.requirementId ? (requirementTopic.get(t.requirementId) ?? null) : null,
+      blocked: t.blocked,
+    })),
+  ];
+  for (const t of tasks) {
+    const entry = t.topicId ? counts.get(t.topicId) : undefined;
+    if (!entry) continue;
+    entry.openTasks += 1;
+    if (t.blocked) entry.blocked += 1;
+  }
+  return rows.map((t) => ({
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    owner: user(t.ownerId),
+    chatId: t.chatId,
+    archived: t.archived,
+    counts: counts.get(t.id) ?? { activeRequirements: 0, blocked: 0, openTasks: 0 },
+    createdAt: iso(t.createdAt),
+    lastActivityAt: iso(t.lastActivityAt),
+  }));
+}
+
+export interface CommentViewOptions {
+  /** 当前查看者；用于判断"有新回复"。 */
+  viewerId?: string;
+  /** 查看者上次打开该节点的时间。 */
+  lastViewedAt?: Date | null;
+  /** 是否把回复折叠到顶层评论下。 */
+  threaded?: boolean;
+}
+
+/** 组装评论：作者、决策人、所属节点、链接卡片，以及（可选）回复折叠。 */
+export async function toComments(
+  tx: Tx,
+  rows: CommentRow[],
+  options: CommentViewOptions = {},
+): Promise<Comment[]> {
+  const ids = rows.map((c) => c.id);
+  const deciders = await tx.commentDecider.findMany({ where: { commentId: { in: ids } } });
+  const [user, nodes] = await Promise.all([
+    loadUsers(tx, [
+      ...rows.flatMap((c) => [c.authorId, c.actorId]),
+      ...deciders.map((d) => d.userId),
+    ]),
+    findNodeRefs(
+      tx,
+      rows.map((c) => ({ type: c.nodeType as NodeType, id: c.nodeId })),
+    ),
+  ]);
+  const decidersOf = new Map<string, UserRef[]>();
+  for (const d of deciders) {
+    const ref = user(d.userId);
+    if (ref) decidersOf.set(d.commentId, [...(decidersOf.get(d.commentId) ?? []), ref]);
+  }
+  const fallbackNode = (c: CommentRow): NodeRef => ({
+    type: c.nodeType as NodeType,
+    id: c.nodeId,
+    title: '',
+    status: null,
+  });
+
+  const views: Comment[] = rows.map((c) => {
+    const urls = c.retracted ? [] : [...new Set([...(JSON.parse(c.links) as string[]), ...extractUrls(c.body)])];
+    return {
+      id: c.id,
+      node: nodes.get(`${c.nodeType}:${c.nodeId}`) ?? fallbackNode(c),
+      parentId: c.parentId,
+      kind: c.kind as 'user' | 'system',
+      author: user(c.authorId),
+      actor: user(c.actorId),
+      via: c.via as Via,
+      clientName: c.clientName,
+      body: c.retracted ? '' : c.body,
+      links: urls.map(classifyLink),
+      event: parseEvent(c.event),
+      isDecision: c.isDecision,
+      decidedAt: isoOrNull(c.decidedAt),
+      deciders: decidersOf.get(c.id) ?? [],
+      supersededBy: c.supersededBy,
+      resolved: c.resolved,
+      retracted: c.retracted,
+      edited: c.editedAt !== null,
+      createdAt: iso(c.createdAt),
+      replies: [],
+      hasNewReplies: false,
+    };
+  });
+  if (!options.threaded) return views;
+
+  const top = views.filter((v) => !v.parentId);
+  const byId = new Map(top.map((v) => [v.id, v]));
+  for (const reply of views.filter((v) => v.parentId)) {
+    const parent = reply.parentId ? byId.get(reply.parentId) : undefined;
+    if (parent) parent.replies.push(reply);
+    else top.push(reply);
+  }
+  if (options.lastViewedAt !== undefined) {
+    const since = options.lastViewedAt?.getTime() ?? 0;
+    for (const v of top) {
+      v.hasNewReplies = v.replies.some(
+        (r) => new Date(r.createdAt).getTime() > since && r.author?.id !== options.viewerId,
+      );
+    }
+  }
+  return top;
+}
+
+/** 从系统评论里还原状态流转，计算每个状态的进入时间和停留时长。 */
+export async function statusHistory(
+  tx: Tx,
+  type: NodeType,
+  node: { id: string; status: string; createdAt: Date; createdById: string },
+): Promise<StatusPeriod[]> {
+  const events = await tx.comment.findMany({
+    where: { nodeType: type, nodeId: node.id, kind: 'system' },
+    orderBy: { createdAt: 'asc' },
+    select: { event: true, actorId: true, createdAt: true },
+  });
+  const transitions: { from: string; to: string; at: Date; by: string | null }[] = [];
+  for (const e of events) {
+    const event = parseEvent(e.event);
+    if (event?.kind !== 'changed') continue;
+    const change = event.changes.find((c) => c.field === 'status');
+    if (change && typeof change.from === 'string' && typeof change.to === 'string') {
+      transitions.push({ from: change.from, to: change.to, at: e.createdAt, by: e.actorId });
+    }
+  }
+  const user = await loadUsers(tx, [node.createdById, ...transitions.map((t) => t.by)]);
+  const periods: StatusPeriod[] = [
+    {
+      status: transitions[0]?.from ?? node.status,
+      enteredAt: iso(node.createdAt),
+      by: user(node.createdById),
+      durationSeconds: null,
+    },
+  ];
+  for (const t of transitions) {
+    periods.push({ status: t.to, enteredAt: iso(t.at), by: user(t.by), durationSeconds: null });
+  }
+  for (let i = 0; i < periods.length - 1; i += 1) {
+    const current = periods[i];
+    const next = periods[i + 1];
+    if (current && next) {
+      current.durationSeconds = Math.round(
+        (new Date(next.enteredAt).getTime() - new Date(current.enteredAt).getTime()) / 1000,
+      );
+    }
+  }
+  return periods;
+}
+
+export const isIdeaClosed = (status: string) => IDEA_CLOSED.includes(status as IdeaStatus);

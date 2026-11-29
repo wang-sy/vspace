@@ -1,0 +1,199 @@
+// 需求详情：完整页面。左侧描述、任务和讨论，右侧属性。
+import { useQuery } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
+import type { RequirementDetail, RequirementStatus } from '@vspace/core/contracts';
+import { NODE_TYPE_LABELS, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
+import { api } from '../lib/api.ts';
+import { useUpdate, type Patch } from '../lib/hooks.ts';
+import { fullTime, relativeTime } from '../lib/time.ts';
+import { CommentStream } from '../components/Comments.tsx';
+import { useReasonDialog } from '../components/Dialog.tsx';
+import { NodeLink } from '../components/feed.tsx';
+import { Icon } from '../components/Icon.tsx';
+import { Page } from '../components/Layout.tsx';
+import {
+  DatePicker,
+  PriorityPicker,
+  StatusPicker,
+  TagPicker,
+  TopicPicker,
+  TypePicker,
+  UserPicker,
+  UsersPicker,
+} from '../components/pickers.tsx';
+import { useQuickCreate } from '../components/QuickCreate.tsx';
+import { TaskList } from '../components/rows.tsx';
+import { Button, ErrorState, Loading, Prop, Section, UserChip } from '../components/ui.tsx';
+import {
+  BlockedBanner,
+  Breadcrumb,
+  DetailLayout,
+  EditableTitle,
+  LinkedNodes,
+  SideBlock,
+  StatusHistory,
+  TextBlock,
+  useBlockControl,
+} from './detail.tsx';
+
+export function RequirementPage() {
+  const { id = '' } = useParams();
+  const q = useQuery({ queryKey: ['requirement', id], queryFn: () => api.get<RequirementDetail>(`/api/requirements/${id}`) });
+  if (q.isLoading) return <Loading />;
+  if (q.isError || !q.data) return <ErrorState error={q.error} onRetry={() => void q.refetch()} />;
+  return <RequirementView r={q.data} />;
+}
+
+function RequirementView({ r }: { r: RequirementDetail }) {
+  const update = useUpdate('requirements', r.id);
+  const save = (patch: Patch) => update.mutate(patch);
+  const [ask, reasonDialog] = useReasonDialog();
+  const block = useBlockControl(r.blocked, save);
+  const quick = useQuickCreate();
+
+  const changeStatus = (status: string) => {
+    if (status === 'paused' || status === 'cancelled') {
+      const open = r.tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
+      ask({
+        title: status === 'paused' ? '暂停需求' : '取消需求',
+        label: status === 'paused' ? '为什么暂停？' : '为什么取消？',
+        placeholder: '原因会记录在动态里，方便以后回溯',
+        required: true,
+        danger: status === 'cancelled',
+        confirm: status === 'paused' ? '暂停' : open ? `取消需求和 ${open} 个未完成任务` : '取消需求',
+        onSubmit: (reason) => save({ status, reason }),
+      });
+    } else save({ status });
+  };
+
+  const changeDue = (dueDate: string | null) => {
+    if (r.dueDate && dueDate && dueDate > r.dueDate) {
+      ask({
+        title: '推迟上线日期',
+        label: '推迟原因（可选）',
+        placeholder: '例如：联调发现接口需要调整',
+        confirm: '保存',
+        onSubmit: (reason) => save({ dueDate, reason: reason || undefined }),
+      });
+    } else save({ dueDate });
+  };
+
+  const crumbs = [
+    r.topic ? { label: r.topic.name, to: `/topics/${r.topic.id}?tab=requirements` } : { label: '未归类', to: '/unclassified' },
+    { label: NODE_TYPE_LABELS.requirement },
+  ];
+
+  const header = (
+    <>
+      <Breadcrumb items={crumbs} />
+      <EditableTitle value={r.title} onSave={(title) => save({ title })} />
+      <div className="mt-1 mb-5 text-[13px] text-ink-3">
+        {r.createdBy?.name ?? '系统'} 创建于 <span title={fullTime(r.createdAt)}>{relativeTime(r.createdAt)}</span>
+        {r.createdVia === 'agent' && <span className="ml-1">· 通过 Agent</span>}
+      </div>
+    </>
+  );
+
+  const main = (
+    <>
+      {r.blocked && <BlockedBanner reason={r.blockedReason} at={r.blockedAt} onClear={() => save({ blocked: false })} />}
+      {r.openTasksAfterShipping > 0 && (
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+          <Icon name="alert" size={16} />
+          需求已{REQUIREMENT_STATUS_LABELS[r.status]}，但还有 {r.openTasksAfterShipping} 个任务没完成。
+        </div>
+      )}
+      <Section title="描述">
+        <TextBlock value={r.description} onSave={(description) => save({ description })} emptyText="补充背景、目标和验收标准" placeholder="支持 Markdown" />
+      </Section>
+      <Section
+        title="任务"
+        count={r.tasks.length}
+        action={
+          <Button size="sm" variant="ghost" icon="plus" onClick={() => quick('task', { requirement: { type: 'requirement', id: r.id, title: r.title, status: r.status }, topic: r.topic })}>
+            添加任务
+          </Button>
+        }
+      >
+        <TaskList items={r.tasks} showRequirement={false} empty="还没有拆分任务" />
+      </Section>
+      <CommentStream type="requirement" id={r.id} />
+    </>
+  );
+
+  const side = (
+    <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <SideBlock>
+        <Prop label="状态">
+          <StatusPicker type="requirement" value={r.status} onChange={changeStatus} />
+        </Prop>
+        <Prop label="优先级">
+          <PriorityPicker value={r.priority} onChange={(priority) => save({ priority })} />
+        </Prop>
+        <Prop label="类型">
+          <TypePicker kind="requirement" value={r.type} onChange={(type) => save({ type })} />
+        </Prop>
+        <Prop label="Topic">
+          <TopicPicker value={r.topic} onChange={(topicId) => save({ topicId })} />
+        </Prop>
+        <Prop label="负责人">
+          <UserPicker value={r.owner} onChange={(ownerId) => save({ ownerId })} />
+        </Prop>
+        <Prop label="参与人">
+          <UsersPicker value={r.participants} onChange={(participantIds) => save({ participantIds })} />
+        </Prop>
+        <Prop label="标签">
+          <TagPicker value={r.tags} onChange={(tags) => save({ tags })} />
+        </Prop>
+      </SideBlock>
+      <SideBlock>
+        <Prop label="计划开始">
+          <DatePicker value={r.plannedStartDate} onChange={(plannedStartDate) => save({ plannedStartDate })} />
+        </Prop>
+        <Prop label="预计上线">
+          <DatePicker value={r.dueDate} onChange={changeDue} warnOverdue={r.status !== 'done' && r.status !== 'cancelled'} />
+        </Prop>
+        {r.delayCount > 0 && <div className="pl-[84px] text-[12px] text-amber-700">已推迟 {r.delayCount} 次</div>}
+      </SideBlock>
+      <SideBlock>
+        <Button size="sm" variant={r.blocked ? 'secondary' : 'ghost'} icon="alert" onClick={block.toggle}>
+          {r.blocked ? '解除阻塞' : '标记阻塞'}
+        </Button>
+      </SideBlock>
+      {r.sourceIdeas.length > 0 && (
+        <SideBlock title="来源想法">
+          <ul className="space-y-1">
+            {r.sourceIdeas.map((i) => (
+              <li key={i.id} className="truncate text-sm">
+                <NodeLink node={i} />
+              </li>
+            ))}
+          </ul>
+        </SideBlock>
+      )}
+      {r.links.length > 0 && (
+        <SideBlock title="关联">
+          <LinkedNodes self={{ type: 'requirement', id: r.id }} links={r.links} />
+        </SideBlock>
+      )}
+      <SideBlock title="状态记录">
+        <StatusHistory items={r.statusHistory} kind="requirement" />
+      </SideBlock>
+      {r.createdBy && (
+        <SideBlock title="创建人">
+          <UserChip user={r.createdBy} />
+        </SideBlock>
+      )}
+    </div>
+  );
+
+  return (
+    <Page wide>
+      <DetailLayout header={header} main={main} side={side} />
+      {reasonDialog}
+      {block.dialog}
+    </Page>
+  );
+}
+
+export type { RequirementStatus };
