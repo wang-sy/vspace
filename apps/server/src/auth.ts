@@ -7,7 +7,24 @@ import { z } from 'zod';
 const hash = (s: string) => createHash('sha256').update(s).digest('hex');
 const random = () => randomBytes(32).toString('base64url');
 const now = () => Date.now();
-const data = (v: unknown) => (v ?? {}) as Record<string, any>;
+const authData = z
+  .object({
+    tenantKey: z.string().optional(),
+    next: z.string().optional(),
+    redirect_uris: z.array(z.string()).optional(),
+    client_name: z.string().optional(),
+    redirect_uri: z.string().optional(),
+    state: z.string().optional(),
+    client_id: z.string().optional(),
+    code_challenge: z.string().optional(),
+    clientId: z.string().optional(),
+    userCode: z.string().optional(),
+  })
+  .passthrough();
+const data = (value: unknown) => {
+  const result = authData.safeParse(value ?? {});
+  return result.success ? result.data : {};
+};
 const html = (s: string) =>
   s.replace(
     /[&<>"']/g,
@@ -319,7 +336,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
     const d = data(client?.data);
     if (
       !client ||
-      !d.redirect_uris?.includes(q.redirect_uri) ||
+      !d.redirect_uris?.includes(q.redirect_uri || '') ||
       q.response_type !== 'code' ||
       q.code_challenge_method !== 'S256' ||
       !/^[A-Za-z0-9_-]{43}$/.test(q.code_challenge || '') ||
@@ -335,7 +352,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
     const request = random();
     await put('authorize_request', request, id.userId, q, 600);
     return c.html(
-      `<h1>授权访问 VSpace</h1><p>${html(d.client_name)} 请求以你的身份访问团队内容。</p><form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${request}"><button>授权</button></form>`,
+      `<h1>授权访问 VSpace</h1><p>${html(d.client_name || 'Agent')} 请求以你的身份访问团队内容。</p><form method="post" action="/oauth/authorize"><input type="hidden" name="request" value="${request}"><button>授权</button></form>`,
     );
   });
   app.post('/oauth/authorize', async (c) => {
@@ -347,6 +364,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
     const d = data(r.data);
     const code = random();
     await put('code', code, id.userId, d, 300);
+    if (!d.redirect_uri) return c.text('Invalid request', 400);
     const redirect = new URL(d.redirect_uri);
     redirect.searchParams.set('code', code);
     if (d.state) redirect.searchParams.set('state', d.state);

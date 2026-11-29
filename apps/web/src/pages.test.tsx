@@ -82,11 +82,113 @@ it('评论流支持只看决策与提交评论', async () => {
     ],
   };
   mount(<CommentStream detail={detail} />);
-  fireEvent.click(screen.getByLabelText('只看决策'));
+  fireEvent.click(screen.getByRole('button', { name: '仅决策' }));
   expect(screen.getByText('方案已定')).toBeTruthy();
   fireEvent.change(screen.getByPlaceholderText('记录进展、讨论、链接或决策…'), {
     target: { value: '新的进展' },
   });
   fireEvent.click(screen.getByRole('button', { name: '发表评论' }));
   await waitFor(() => expect(calls).toContain('POST /api/comments'));
+});
+
+it('系统动态默认折叠并显示可读的状态变化', async () => {
+  mount(
+    <CommentStream
+      detail={{
+        node: req,
+        comments: [
+          {
+            id: 'event1',
+            nodeId: 'r1',
+            system: true,
+            createdAt: '2026-11-29',
+            payload: { field: 'status', oldValue: '待开始', newValue: '进行中', actor: 'system' },
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText('展开 1 条动态'));
+  expect(await screen.findByText(/系统 将状态从 待开始 改为 进行中/)).toBeTruthy();
+  expect(screen.queryByText(/status:/)).toBeNull();
+  expect(screen.queryByRole('button', { name: '回复' })).toBeNull();
+});
+
+it('首页无待办时显示整体空状态，进展使用可读动态且不可行内改状态', async () => {
+  const { Dashboard } = await import('./pages/Dashboard');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path === '/api/dashboard'
+          ? {
+              my: { awaitingReview: [], doing: [], blocked: [], comments: [] },
+              team: {
+                people: [],
+                blocked: [req],
+                upcoming: [],
+                newRequirements: [req],
+                decisions: [],
+                topics: [],
+                progress: [
+                  {
+                    id: 'e1',
+                    nodeId: 'r1',
+                    nodeKind: 'requirement',
+                    system: true,
+                    createdAt: '2026-11-29',
+                    payload: {
+                      field: 'status',
+                      oldValue: '待开始',
+                      newValue: '进行中',
+                      actor: 'system',
+                    },
+                  },
+                ],
+              },
+            }
+          : path.startsWith('/api/requirement')
+            ? [req]
+            : [],
+    })),
+  );
+  mount(<Dashboard />);
+  expect(await screen.findByText('目前没有与你相关的待办或新评论。')).toBeTruthy();
+  expect(await screen.findByText(/系统 将状态从 待开始 改为 进行中/)).toBeTruthy();
+  expect(screen.queryByLabelText('未归类需求状态')).toBeNull();
+});
+
+it('已转需求的想法显示目标链接且不重复显示转换入口', async () => {
+  const { Detail } = await import('./pages/Detail');
+  const { Routes, Route } = await import('react-router-dom');
+  const detail = {
+    node: { id: 'i1', kind: 'idea', title: '新想法', status: '已转需求' },
+    tasks: [],
+    comments: [],
+    related: [],
+    tags: [],
+    sourceNodes: [req],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () => (path === '/api/idea/i1' ? detail : []),
+    })),
+  );
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter initialEntries={['/idea/i1']}>
+        <Routes>
+          <Route path="/:kind/:id" element={<Detail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByRole('link', { name: '需求「未归类需求」' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '转成需求' })).toBeNull();
+  expect(screen.queryByLabelText('类型')).toBeNull();
 });

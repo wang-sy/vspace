@@ -77,8 +77,10 @@ textarea {
   width: 220px;
   background: #fff;
   border-right: 1px solid #e6ecea;
-  position: fixed;
-  inset: 0 auto 0 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  flex-shrink: 0;
   padding: 26px 18px;
   display: flex;
   flex-direction: column;
@@ -164,7 +166,7 @@ textarea {
   overflow: hidden;
 }
 .layout main {
-  margin-left: 220px;
+  margin-left: 0;
   width: calc(100% - 220px);
 }
 .topbar {
@@ -245,6 +247,7 @@ p {
 .grid {
   display: grid;
   gap: 16px;
+  align-items: start;
 }
 .grid.two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -706,7 +709,7 @@ code {
     padding: 10px 2px;
   }
   .layout main {
-    margin-left: 65px;
+    margin-left: 0;
     width: calc(100% - 65px);
   }
   .topbar {
@@ -745,6 +748,8 @@ a:focus-visible {
 }
 @media (max-width: 768px) {
   .sidebar {
+    position: fixed;
+    left: 0;
     width: 220px;
     padding: 26px 18px;
     z-index: 10;
@@ -792,4 +797,20 @@ a:focus-visible {
   .quick-modal {
     width: calc(100% - 20px);
   }
+}
+
+.system-events {
+  margin: 12px 0;
+  color: #68736d;
+  font-size: 13px;
+}
+.system-events summary {
+  cursor: pointer;
+}
+.system-event {
+  padding: 6px 0;
+}
+.system-event time {
+  margin-left: 8px;
+  color: #7a8580;
 }

@@ -41,7 +41,7 @@ export function Detail() {
     <>
       <div className="breadcrumb">
         <Link to={kind === 'topic' ? '/topics' : kind === 'idea' ? '/ideas' : '/pool'}>
-          ← 返回{kind === 'topic' ? ' Topics' : kind === 'idea' ? '想法池' : '需求池'}
+          ← 返回{kind === 'topic' ? ' Topic' : kind === 'idea' ? '想法池' : '需求池'}
         </Link>
       </div>
       <div className="detail-head">
@@ -115,17 +115,30 @@ export function Detail() {
                   }
                 >
                   <p>{n.conclusion || '讨论后在这里记录结论，保存会生成决策。'}</p>
-                  <button
-                    className="secondary"
-                    onClick={async () => {
-                      const title = prompt('新需求标题');
-                      if (title)
-                        await a.mutateAsync({ path: `/api/ideas/${id}/convert`, data: { title } });
-                    }}
-                  >
-                    转成需求
-                  </button>
-                  <Rows items={d.sourceNodes} />
+                  {d.sourceNodes.length ? (
+                    <div>
+                      已转为{' '}
+                      {d.sourceNodes.map((source: Row) => (
+                        <Link key={source.id} to={`/requirement/${source.id}`}>
+                          需求「{source.title}」
+                        </Link>
+                      ))}
+                    </div>
+                  ) : (
+                    <button
+                      className="secondary"
+                      onClick={async () => {
+                        const title = prompt('新需求标题');
+                        if (title)
+                          await a.mutateAsync({
+                            path: `/api/ideas/${id}/convert`,
+                            data: { title },
+                          });
+                      }}
+                    >
+                      转成需求
+                    </button>
+                  )}
                 </Panel>
               </>
             )}
@@ -147,7 +160,7 @@ export function Detail() {
               </>
             )}
             <Panel title="关联">
-              <Rows items={[...d.related, ...d.sourceNodes]} />
+              <Rows items={kind === 'idea' ? d.related : [...d.related, ...d.sourceNodes]} />
               {d.related.map((r: Row) => (
                 <button
                   className="text"

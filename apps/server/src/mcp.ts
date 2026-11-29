@@ -21,25 +21,29 @@ export async function handleMcp(
   const server = new McpServer({ name: 'VSpace', version: '0.1.0' });
   const id = z.string().min(1);
   const filters = z.record(z.string()).default({});
-  const register = (
+  const register = <T extends z.ZodRawShape>(
     name: string,
     description: string,
-    schema: any,
-    fn: (args: any) => Promise<any>,
+    schema: T,
+    fn: (args: z.infer<z.ZodObject<T>>) => Promise<unknown>,
   ) =>
-    server.registerTool(name, { description, inputSchema: schema }, async (args: any) => {
-      try {
-        const result = await fn(args);
-        return { content: [{ type: 'text' as const, text: JSON.stringify(result ?? null) }] };
-      } catch (e) {
-        return {
-          isError: true,
-          content: [
-            { type: 'text' as const, text: e instanceof Error ? e.message : 'Request failed' },
-          ],
-        };
-      }
-    });
+    server.registerTool<z.ZodRawShape, z.ZodRawShape>(
+      name,
+      { description, inputSchema: schema },
+      async (args) => {
+        try {
+          const result = await fn(z.object(schema).parse(args));
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result ?? null) }] };
+        } catch (e) {
+          return {
+            isError: true,
+            content: [
+              { type: 'text' as const, text: e instanceof Error ? e.message : 'Request failed' },
+            ],
+          };
+        }
+      },
+    );
   for (const kind of ['topic', 'requirement', 'task', 'idea'] as const) {
     const plural = kind === 'idea' ? 'ideas' : kind + 's';
     register(`list_${plural}`, `列出${kind}，支持领域筛选条件`, { filters }, (a) =>

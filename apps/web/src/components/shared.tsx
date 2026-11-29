@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from './Badge';
 import { Panel } from './Panel';
+import { SystemEvent } from './SystemEvent';
 export { Badge } from './Badge';
 export { Panel } from './Panel';
 import { useAction, useData } from '../hooks/data';
@@ -121,7 +122,15 @@ export function Status({ n }: { n: Row }) {
   );
 }
 
-export function Rows({ items = [], empty = '暂无内容' }: { items?: Row[]; empty?: string }) {
+export function Rows({
+  items = [],
+  empty = '暂无内容',
+  readOnly = false,
+}: {
+  items?: Row[];
+  empty?: string;
+  readOnly?: boolean;
+}) {
   if (!items.length) return <p className="empty">{empty}</p>;
   return (
     <div className="rows">
@@ -144,7 +153,7 @@ export function Rows({ items = [], empty = '暂无内容' }: { items?: Row[]; em
                 {n.priority}
               </Badge>
             )}
-            {n.kind !== 'topic' && <Status n={n} />}
+            {n.kind !== 'topic' && (readOnly ? <Badge>{n.status}</Badge> : <Status n={n} />)}
           </div>
         </div>
       ))}
@@ -551,7 +560,7 @@ export function TopicBody({
 export function CommentStream({ detail }: { detail: Row }) {
   const [content, setContent] = useState('');
   const [decision, setDecision] = useState(false);
-  const [only, setOnly] = useState(false);
+  const [filter, setFilter] = useState<'all' | 'comments' | 'decisions'>('all');
   const [reply, setReply] = useState('');
   const [replyText, setReplyText] = useState('');
   const a = useAction();
@@ -675,10 +684,23 @@ export function CommentStream({ detail }: { detail: Row }) {
   }
   return (
     <>
-      <label className="check">
-        <input type="checkbox" checked={only} onChange={(e) => setOnly(e.target.checked)} />{' '}
-        只看决策
-      </label>
+      <div className="tabs" aria-label="评论筛选">
+        {(
+          [
+            ['all', '全部'],
+            ['comments', '仅评论'],
+            ['decisions', '仅决策'],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            className={filter === value ? 'active' : ''}
+            onClick={() => setFilter(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <div className="comment-compose">
         <textarea
           value={content}
@@ -723,7 +745,22 @@ export function CommentStream({ detail }: { detail: Row }) {
           </button>
         </div>
       </div>
-      {all.filter((c) => !c.parentId && (!only || c.decision)).map(comment)}
+      {filter === 'all' && all.some((c) => c.system && !c.parentId) && (
+        <details className="system-events">
+          <summary>展开 {all.filter((c) => c.system && !c.parentId).length} 条动态</summary>
+          {all
+            .filter((c) => c.system && !c.parentId)
+            .map((c) => (
+              <div key={c.id}>
+                <SystemEvent event={c} node={detail.node} />
+                {all.filter((reply) => reply.parentId === c.id).map(comment)}
+              </div>
+            ))}
+        </details>
+      )}
+      {all
+        .filter((c) => !c.parentId && !c.system && (filter !== 'decisions' || c.decision))
+        .map(comment)}
       {!all.length && <p className="empty">还没有评论，开始讨论吧。</p>}
     </>
   );

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { SystemEvent } from '../components/SystemEvent';
 
 import type { Row } from '../components/shared';
 import {
@@ -26,20 +27,24 @@ export function Dashboard() {
         </div>
       </div>
       <h3 className="section-title">我的工作</h3>
-      <div className="grid two">
-        <Panel title="等我验收">
-          <Rows items={m.awaitingReview} />
-        </Panel>
-        <Panel title="我在做的">
-          <Rows items={m.doing} />
-        </Panel>
-        <Panel title="我被卡住的">
-          <Rows items={m.blocked} />
-        </Panel>
-        <Panel title="和我有关的新评论">
-          <CommentsBrief items={m.comments} />
-        </Panel>
-      </div>
+      {!m.awaitingReview.length && !m.doing.length && !m.blocked.length && !m.comments.length ? (
+        <p className="empty">目前没有与你相关的待办或新评论。</p>
+      ) : (
+        <div className="grid two">
+          <Panel title="等我验收">
+            <Rows readOnly items={m.awaitingReview} />
+          </Panel>
+          <Panel title="我在做的">
+            <Rows readOnly items={m.doing} />
+          </Panel>
+          <Panel title="我被卡住的">
+            <Rows readOnly items={m.blocked} />
+          </Panel>
+          <Panel title="和我有关的新评论">
+            <CommentsBrief items={m.comments} />
+          </Panel>
+        </div>
+      )}
       <h3 className="section-title">团队动态</h3>
       <div className="grid two">
         <Panel title="每个人在做什么">
@@ -60,15 +65,18 @@ export function Dashboard() {
           )}
         </Panel>
         <Panel title="被阻塞的">
-          <Rows items={t.blocked} />
+          <Rows readOnly items={t.blocked} />
         </Panel>
         <Panel title="近期要上线">
-          <Rows items={t.upcoming} />
+          <Rows readOnly items={t.upcoming} />
         </Panel>
         <Panel title="最近进展">
-          {t.newRequirements.length > 0 && <Rows items={t.newRequirements} />}
-          {(t.progress.length > 0 || t.newRequirements.length === 0) && (
-            <CommentsBrief items={t.progress} />
+          {t.progress.length ? (
+            t.progress.map((event: Row) => (
+              <SystemEvent key={event.id} event={event} node={{ id: '' }} />
+            ))
+          ) : (
+            <p className="empty">近期还没有状态进展。</p>
           )}
         </Panel>
         <Panel title="最近决策">
@@ -79,7 +87,7 @@ export function Dashboard() {
             <div className="row" key={x.topic.id}>
               <Link to={url(x.topic)}>{x.topic.title}</Link>
               <span className="meta">
-                进行中 {x.inProgress} · 阻塞 {x.blocked} · {date(x.topic.lastActivityAt)}
+                进行中 {x.inProgress} · 阻塞 {x.blocked} · 更新于 {date(x.topic.lastActivityAt)}
               </span>
             </div>
           ))}
