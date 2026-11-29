@@ -66,6 +66,7 @@ export function auth(orm: Database, config: {devLogin: boolean; production: bool
   await session(c,user.id); return c.redirect(data(rec.data).next || '/');
  });
  app.post('/auth/logout',async c=>{const id=await identity(c); if(id && !id.bearer) await orm.client.authRecord.update({where:{id:id.record.id},data:{revoked:true}}); setCookie(c,'vspace_session','',{path:'/',httpOnly:true,maxAge:0});return c.json({ok:true});});
+ app.get('/auth/status',async c=>{const id=await identity(c);return c.json(id ? await orm.client.user.findUnique({where:{id:id.userId}}) : null);});
  app.get('/auth/me',async c=>{const id=await identity(c); if(!id)return c.json({error:'unauthorized'},401);return c.json(await orm.client.user.findUnique({where:{id:id.userId}}));});
  app.post('/auth/token/revoke-self',async c=>{const id=await identity(c);if(!id || !id.bearer || id.record.kind!=='personal')return c.json({error:'personal token required'},401);await orm.client.authRecord.update({where:{id:id.record.id},data:{revoked:true}});return c.json({ok:true});});
  app.get('/api/tokens',async c=>{const id=await identity(c); if(!id)return c.json({error:'unauthorized'},401);const rows=await orm.client.authRecord.findMany({where:{kind:'personal',userId:id.userId},select:{id:true,data:true,expiresAt:true,revoked:true}});return c.json(rows);});
