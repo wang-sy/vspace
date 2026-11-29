@@ -23,9 +23,8 @@ export class ChangeSet {
 }
 
 export interface RecordOptions {
-  /** 系统评论正文；结论、取消原因等节点级结论写在这里并标记为决策。 */
+  /** 系统评论正文；想法结论、取消原因等写在这里。 */
   body?: string;
-  decision?: boolean;
   /** 自动推进：操作人记为"系统"，来源沿用触发它的那次操作。 */
   automatic?: boolean;
 }
@@ -50,14 +49,9 @@ export async function recordEvent(
       clientName: by.clientName,
       body: options.body ?? '',
       event: JSON.stringify(event),
-      isDecision: options.decision ?? false,
-      decidedAt: options.decision ? now : null,
       createdAt: now,
     },
   });
-  if (options.decision && actor) {
-    await tx.commentDecider.create({ data: { commentId: comment.id, userId: actor.userId } });
-  }
   await tx.outbox.create({ data: { commentId: comment.id } });
   return comment;
 }

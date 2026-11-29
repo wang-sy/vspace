@@ -64,9 +64,7 @@ export const updateIdeaInput = z.object({
   description: markdown.optional(),
   tags: tagNames.optional(),
   status: z.enum(IDEA_STATUSES).optional(),
-  conclusion: markdown
-    .optional()
-    .describe('结论；状态改为已有结论或已关闭时必填。保存结论会自动生成一条决策评论'),
+  conclusion: markdown.optional().describe('结论；状态改为已有结论或已关闭时必填'),
 });
 
 export const convertIdeaInput = z.object({
@@ -242,9 +240,6 @@ export const addCommentInput = z.object({
   links: z.array(z.string().url()).max(20).optional(),
   parentId: id.optional().describe('回复某条评论时填写；回复的回复仍挂在同一条顶层评论下'),
   mentionIds: z.array(userRef).max(50).optional().describe('@ 的用户；正文里的 @名字 也会识别'),
-  isDecision: z.boolean().optional(),
-  decidedAt: z.string().datetime().optional().describe('实际拍板的时间，默认是现在'),
-  deciderIds: z.array(userRef).max(20).optional().describe('决策人，默认是评论作者'),
 });
 
 export const editCommentInput = z.object({
@@ -253,32 +248,8 @@ export const editCommentInput = z.object({
   links: z.array(z.string().url()).max(20).optional(),
 });
 
-export const markDecisionInput = z.object({
-  id,
-  isDecision: z.boolean(),
-  decidedAt: z.string().datetime().optional(),
-  deciderIds: z.array(userRef).max(20).optional(),
-  supersededBy: id
-    .nullable()
-    .optional()
-    .describe('后来推翻或修订这条决策的决策评论 ID；null 取消'),
-});
-
 export const listCommentsInput = z.object({
   node: nodeRefInput,
-  decisionsOnly: z.boolean().optional(),
-});
-
-export const listDecisionsInput = z.object({
-  node: nodeRefInput.optional(),
-  topicId: z.string().optional().describe('Topic 及其下所有需求、任务的决策'),
-  tags: z.array(z.string()).optional(),
-  deciderId: userRef.optional(),
-  after: z.string().optional(),
-  before: z.string().optional(),
-  query: z.string().optional(),
-  includeSuperseded: z.boolean().optional(),
-  limit,
 });
 
 export const historyInput = z.object({
@@ -323,9 +294,7 @@ export type ListTagsInput = z.infer<typeof listTagsInput>;
 export type ListByTagsInput = z.infer<typeof listByTagsInput>;
 export type AddCommentInput = z.infer<typeof addCommentInput>;
 export type EditCommentInput = z.infer<typeof editCommentInput>;
-export type MarkDecisionInput = z.infer<typeof markDecisionInput>;
 export type ListCommentsInput = z.infer<typeof listCommentsInput>;
-export type ListDecisionsInput = z.infer<typeof listDecisionsInput>;
 export type HistoryInput = z.infer<typeof historyInput>;
 export type ActivityInput = z.infer<typeof activityInput>;
 export type SearchInput = z.infer<typeof searchInput>;

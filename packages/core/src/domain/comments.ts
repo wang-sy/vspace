@@ -5,7 +5,6 @@ import type {
   AddCommentInput,
   EditCommentInput,
   ListCommentsInput,
-  MarkDecisionInput,
   NodeRefInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
@@ -23,13 +22,6 @@ async function mentionedUsers(tx: Tx, body: string, explicit: string[]): Promise
     const users = await tx.user.findMany({ select: { id: true, name: true } });
     for (const u of users) if (body.includes(`@${u.name}`)) ids.add(u.id);
   }
-  return [...ids];
-}
-
-async function resolveDeciders(tx: Tx, refs: string[] | undefined, fallback: string | null) {
-  const ids = new Set<string>();
-  for (const ref of refs ?? []) ids.add((await resolveUser(tx, ref)).id);
-  if (ids.size === 0 && fallback) ids.add(fallback);
   return [...ids];
 }
 
@@ -65,8 +57,6 @@ export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comm
         clientName: ctx.actor.clientName,
         body: input.body,
         links: JSON.stringify(input.links ?? []),
-        isDecision: input.isDecision ?? false,
-        decidedAt: input.isDecision ? new Date(input.decidedAt ?? now) : null,
         createdAt: now,
       },
     });
@@ -74,12 +64,6 @@ export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comm
     if (mentions.length) {
       await tx.commentMention.createMany({
         data: mentions.map((userId) => ({ commentId: comment.id, userId })),
-      });
-    }
-    if (input.isDecision) {
-      const deciders = await resolveDeciders(tx, input.deciderIds, ctx.actor.userId);
-      await tx.commentDecider.createMany({
-        data: deciders.map((userId) => ({ commentId: comment.id, userId })),
       });
     }
     await tx.outbox.create({ data: { commentId: comment.id } });
@@ -139,46 +123,6 @@ export async function commentVersions(ctx: Ctx, id: string): Promise<CommentVers
   }));
 }
 
-export async function markDecision(ctx: Ctx, input: MarkDecisionInput): Promise<Comment> {
-  await ctx.db.$transaction(async (tx) => {
-    const comment = await tx.comment.findUnique({ where: { id: input.id } });
-    if (!comment) throw notFound('评论');
-    if (comment.retracted) throw invalid('评论已撤回');
-    if (input.supersededBy) {
-      const next = await tx.comment.findUnique({ where: { id: input.supersededBy } });
-      if (!next?.isDecision) throw invalid('取代它的必须是一条决策评论');
-      if (next.id === comment.id) throw invalid('决策不能取代自己');
-    }
-    await tx.comment.update({
-      where: { id: comment.id },
-      data: {
-        isDecision: input.isDecision,
-        decidedAt: input.isDecision
-          ? new Date(input.decidedAt ?? comment.decidedAt ?? comment.createdAt)
-          : null,
-        supersededBy: input.isDecision ? input.supersededBy : null,
-      },
-    });
-    if (!input.isDecision) {
-      await tx.commentDecider.deleteMany({ where: { commentId: comment.id } });
-      return;
-    }
-    const existing = await tx.commentDecider.findMany({ where: { commentId: comment.id } });
-    if (input.deciderIds || existing.length === 0) {
-      const deciders = await resolveDeciders(
-        tx,
-        input.deciderIds,
-        comment.authorId ?? comment.actorId ?? ctx.actor.userId,
-      );
-      await tx.commentDecider.deleteMany({ where: { commentId: comment.id } });
-      await tx.commentDecider.createMany({
-        data: deciders.map((userId) => ({ commentId: comment.id, userId })),
-      });
-    }
-  });
-  return viewComment(ctx, input.id);
-}
-
 export async function resolveComment(ctx: Ctx, id: string, resolved: boolean): Promise<Comment> {
   const comment = await ctx.db.comment.findUnique({ where: { id } });
   if (!comment) throw notFound('评论');
@@ -202,7 +146,7 @@ export async function listComments(ctx: Ctx, input: ListCommentsInput): Promise<
   await getNodeRef(ctx.db, input.node);
   const scope = await streamScope(ctx.db, input.node);
   const rows = await ctx.db.comment.findMany({
-    where: { OR: scope, ...(input.decisionsOnly ? { isDecision: true } : {}) },
+    where: { OR: scope },
     orderBy: { createdAt: 'asc' },
   });
   const key = {
@@ -212,7 +156,7 @@ export async function listComments(ctx: Ctx, input: ListCommentsInput): Promise<
   };
   const view = await ctx.db.nodeView.findUnique({ where: { userId_nodeType_nodeId: key } });
   const comments = await toComments(ctx.db, rows, {
-    threaded: !input.decisionsOnly,
+    threaded: true,
     viewerId: ctx.actor.userId,
     lastViewedAt: view?.viewedAt ?? null,
   });

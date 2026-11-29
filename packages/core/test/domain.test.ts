@@ -11,10 +11,8 @@ import {
   link,
   listByTags,
   listComments,
-  listDecisions,
   listRequirements,
   listTasks,
-  markDecision,
   mergeTags,
   myItems,
   overview,
@@ -112,7 +110,7 @@ describe('需求与任务', () => {
     expect(event?.kind === 'changed' && event.reason).toBe('等渠道签约');
   });
 
-  it('取消需求需要原因，默认一起取消未完成任务，并生成决策', async () => {
+  it('取消需求需要原因，默认一起取消未完成任务，原因写进讨论', async () => {
     const requirement = await createRequirement(lin, { title: '误建的需求' });
     const task = await createTask(lin, { title: '子任务', requirementId: requirement.id });
     await expect(updateRequirement(lin, { id: requirement.id, status: 'cancelled' })).rejects.toThrow(
@@ -125,7 +123,8 @@ describe('需求与任务', () => {
     });
     expect(cancelled.status).toBe('cancelled');
     expect((await getTask(lin, task.id)).status).toBe('cancelled');
-    expect(cancelled.decisions.map((d) => d.body)).toContain('误建');
+    const stream = await listComments(lin, { node: { type: 'requirement', id: requirement.id } });
+    expect(stream.some((c) => c.kind === 'system' && c.body === '误建')).toBe(true);
   });
 
   it('阻塞是独立标记，需要原因，不改变状态', async () => {
@@ -152,8 +151,8 @@ describe('需求与任务', () => {
   });
 });
 
-describe('想法、标签与决策', () => {
-  it('想法写结论生成决策，转成需求后记录来源', async () => {
+describe('想法、标签与评论', () => {
+  it('想法写结论会记入讨论，转成需求后记录来源', async () => {
     const idea = await createIdea(lin, { title: '做一个团队需求协作工具', tags: ['内部工具'] });
     expect(idea.status).toBe('open');
     await expect(updateIdea(lin, { id: idea.id, status: 'concluded' })).rejects.toThrow('结论');
@@ -167,8 +166,8 @@ describe('想法、标签与决策', () => {
     const firstId = converted.requirements[0]?.id ?? '';
     const requirement = await getRequirement(lin, firstId);
     expect(requirement.sourceIdeas.map((i) => i.id)).toEqual([idea.id]);
-    const decisions = await listDecisions(lin, { node: { type: 'idea', id: idea.id } });
-    expect(decisions[0]?.body).toBe('做，先做网页和 MCP');
+    const stream = await listComments(lin, { node: { type: 'idea', id: idea.id } });
+    expect(stream.some((c) => c.kind === 'system' && c.body === '做，先做网页和 MCP')).toBe(true);
   });
 
   it('打标签时自动新建，合并后内容跟着走', async () => {
@@ -186,11 +185,11 @@ describe('想法、标签与决策', () => {
     expect((await listTags(lin)).some((t) => t.name === '合规')).toBe(false);
   });
 
-  it('评论支持一层回复、编辑、撤回和决策取代', async () => {
+  it('评论支持一层回复、编辑和撤回', async () => {
     const requirement = await createRequirement(lin, { title: '续费失败重试' });
     const task = await createTask(lin, { title: '重试逻辑', requirementId: requirement.id });
     const node = { type: 'requirement' as const, id: requirement.id };
-    const first = await addComment(lin, { node, body: '失败后重试 3 次', isDecision: true });
+    const first = await addComment(lin, { node, body: '失败后重试 3 次' });
     const reply = await addComment(zhou, { node, body: '收到', parentId: first.id });
     const nested = await addComment(xu, { node, body: '@林夏 间隔多久？', parentId: reply.id });
     expect(nested.parentId).toBe(first.id);
@@ -210,11 +209,6 @@ describe('想法、标签与决策', () => {
     const retracted = await retractComment(zhou, reply.id);
     expect(retracted.retracted).toBe(true);
     expect(retracted.body).toBe('');
-
-    const second = await addComment(lin, { node, body: '改为重试 5 次', isDecision: true });
-    await markDecision(lin, { id: first.id, isDecision: true, supersededBy: second.id });
-    const active = await listDecisions(lin, { node });
-    expect(active.map((d) => d.id)).toEqual([second.id]);
   });
 
   it('关联是双向的，两边都能看到并生成系统评论', async () => {

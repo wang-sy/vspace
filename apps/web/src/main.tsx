@@ -15,7 +15,7 @@ import { UnclassifiedPage } from './pages/Unclassified.tsx';
 import { RequirementPage } from './pages/Requirement.tsx';
 import { TaskPage } from './pages/Task.tsx';
 import { TagPage } from './pages/Tag.tsx';
-import { DecisionsPage, NotFoundPage, SearchPage } from './pages/misc.tsx';
+import { NotFoundPage, SearchPage } from './pages/misc.tsx';
 import { SettingsPage } from './pages/Settings.tsx';
 
 const client = new QueryClient({
@@ -46,7 +46,6 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/requirements/:id" element={<RequirementPage />} />
             <Route path="/tasks/:id" element={<TaskPage />} />
             <Route path="/tags/:id" element={<TagPage />} />
-            <Route path="/decisions" element={<DecisionsPage />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />

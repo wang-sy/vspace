@@ -126,9 +126,6 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
               <Link to="/settings" onClick={close} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-line-2">
                 <Icon name="settings" size={14} /> 设置与 Agent 接入
               </Link>
-              <Link to="/decisions" onClick={close} className="flex items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-line-2">
-                <Icon name="gavel" size={14} /> 全部决策
-              </Link>
               <button
                 type="button"
                 onClick={async () => {

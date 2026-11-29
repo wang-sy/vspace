@@ -173,15 +173,9 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
     add(node.ownerId, `${who} 评论了${where}`);
   }
 
-  // 5. 新决策
+  // 5. 节点绑定了群：状态变化同步到群里。
   const chats: Delivery['chats'] = [];
-  if (comment.isDecision) {
-    const title = `${where}有新决策`;
-    add(node.ownerId, title);
-    for (const id of node.participantIds) add(id, title);
-    if (node.chatId) chats.push({ chatId: node.chatId, message: { title, lines, link } });
-  } else if (node.chatId && event?.kind === 'changed' && event.changes.some((c) => c.field === 'status')) {
-    // 节点绑定了群：状态变化同步到群里。
+  if (node.chatId && event?.kind === 'changed' && event.changes.some((c) => c.field === 'status')) {
     chats.push({ chatId: node.chatId, message: { title: `${where}状态更新`, lines: [`${who}：${lines[0]}`], link } });
   }
 

@@ -132,8 +132,7 @@ export function FeedComment({ comment }: { comment: Comment }) {
       <div className="min-w-0 flex-1">
         <div className="text-ink-2">
           <span className="font-medium text-ink">{comment.author?.name ?? '已删除用户'}</span>
-          {comment.isDecision ? ' 记录了决策' : ' 评论了'}
-          {' '}
+          {' 评论了 '}
           <span className="text-ink-3">{NODE_TYPE_LABELS[comment.node.type]}</span>{' '}
           <NodeLink node={comment.node} className="font-normal" />
           <span className="text-ink-3">
@@ -143,40 +142,11 @@ export function FeedComment({ comment }: { comment: Comment }) {
         </div>
         <Link
           to={`${nodePath(comment.node)}#c-${comment.id}`}
-          className={cx(
-            'mt-0.5 block rounded px-2 py-1 text-ink-2 hover:bg-canvas',
-            comment.isDecision ? 'border-l-2 border-accent-500 bg-accent-50/60' : 'bg-canvas/60',
-          )}
+          className="mt-0.5 block rounded bg-canvas/60 px-2 py-1 text-ink-2 hover:bg-canvas"
         >
           {comment.retracted ? <span className="text-ink-3">此评论已撤回</span> : snippet(comment.body)}
         </Link>
       </div>
     </div>
-  );
-}
-
-/** 决策列表项。 */
-export function DecisionItem({ comment, showNode = true }: { comment: Comment; showNode?: boolean }) {
-  const superseded = !!comment.supersededBy;
-  return (
-    <Link
-      to={`${nodePath(comment.node)}#c-${comment.id}`}
-      className="block border-b border-line-2 px-3 py-2.5 last:border-b-0 hover:bg-canvas"
-    >
-      <div className={cx('text-sm leading-relaxed', superseded && 'text-ink-3 line-through decoration-ink-3/40')}>
-        {snippet(comment.body, 240)}
-      </div>
-      <div className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[12px] text-ink-3">
-        <span>{(comment.deciders.length ? comment.deciders : comment.author ? [comment.author] : []).map((u) => u.name).join('、')}</span>
-        <span>决定于</span>
-        <Time iso={comment.decidedAt ?? comment.createdAt} />
-        {superseded && <span className="text-amber-700">· 已被新决策取代</span>}
-      </div>
-      {showNode && (
-        <div className="mt-0.5 truncate text-[12px] text-ink-3">
-          {NODE_TYPE_LABELS[comment.node.type]}「{comment.node.title}」
-        </div>
-      )}
-    </Link>
   );
 }

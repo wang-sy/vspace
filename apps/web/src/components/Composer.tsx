@@ -1,9 +1,9 @@
-// 评论输入框：支持 @成员、标为决策，Ctrl/⌘+Enter 发送。
+// 评论输入框：支持 @成员，Ctrl/⌘+Enter 发送。
 import { useRef, useState } from 'react';
 import { useUsers } from '../lib/hooks.ts';
 import { Icon } from './Icon.tsx';
 import { Picker } from './Picker.tsx';
-import { Avatar, Button, Checkbox, cx, Textarea } from './ui.tsx';
+import { Avatar, Button, cx, Textarea } from './ui.tsx';
 
 const URL_RE = /https?:\/\/[^\s<>()（）]+[^\s<>()（）.,;:!?。，；：！？]/g;
 
@@ -15,13 +15,11 @@ export interface ComposerValue {
   body: string;
   links: string[];
   mentionIds: string[];
-  isDecision: boolean;
 }
 
 export function Composer({
   onSubmit,
   placeholder = '写评论，@ 提及成员，粘贴文档或 MR 链接',
-  allowDecision = true,
   autoFocus,
   onCancel,
   initial = '',
@@ -30,7 +28,6 @@ export function Composer({
 }: {
   onSubmit: (value: ComposerValue) => Promise<unknown>;
   placeholder?: string;
-  allowDecision?: boolean;
   autoFocus?: boolean;
   onCancel?: () => void;
   initial?: string;
@@ -38,7 +35,6 @@ export function Composer({
   compact?: boolean;
 }) {
   const [body, setBody] = useState(initial);
-  const [isDecision, setDecision] = useState(false);
   const [mentions, setMentions] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -51,9 +47,8 @@ export function Composer({
     try {
       const names = new Set((text.match(/@[\p{L}\p{N}_.-]+/gu) ?? []).map((m) => m.slice(1)));
       const mentionIds = (users.data ?? []).filter((u) => mentions.includes(u.id) && names.has(u.name)).map((u) => u.id);
-      await onSubmit({ body: text, links: extractLinks(text), mentionIds, isDecision });
+      await onSubmit({ body: text, links: extractLinks(text), mentionIds });
       setBody('');
-      setDecision(false);
       setMentions([]);
     } catch {
       // 错误提示由调用方的 mutation 负责
@@ -107,7 +102,6 @@ export function Composer({
           selected={[]}
           onPick={insertMention}
         />
-        {allowDecision && <Checkbox checked={isDecision} onChange={setDecision} label="标为决策" />}
         <div className="ml-auto flex items-center gap-2">
           <span className="hidden text-[12px] text-ink-3 sm:inline">⌘/Ctrl + Enter 发送</span>
           {onCancel && (

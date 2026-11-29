@@ -61,7 +61,7 @@ async function main() {
   await updateTask(liu, { id: render.id, blocked: true, blockedReason: '对象存储的生产 Bucket 还没开通，已找运维申请。' });
   await createTask(chen, { title: '分享落地页埋点', requirementId: share.id, assigneeId: ids.陈默, dueDate: day(3) });
   await addComment(zhang, { node: { type: 'requirement', id: share.id }, body: '设计稿初版在这里，@周舟 帮忙看看配色 https://www.figma.com/file/demo/share-card', mentionIds: [ids.周舟] });
-  const c1 = await addComment(wang, { node: { type: 'requirement', id: share.id }, body: '卡片只放成绩和游戏封面，不放二维码，扫码转化太低。', isDecision: true, deciderIds: [ids.周舟, ids.许诺] });
+  const c1 = await addComment(wang, { node: { type: 'requirement', id: share.id }, body: '卡片只放成绩和游戏封面，不放二维码，扫码转化太低。' });
   await addComment(liu, { node: { type: 'requirement', id: share.id }, parentId: c1.id, body: '收到，那渲染这边就不用生成二维码了。' });
 
   const invite = await createRequirement(wang, { title: '邀请好友得体力', topicId: growth.id, priority: 'P2', ownerId: ids.周舟, tags: ['分享'], status: 'backlog' });
@@ -108,7 +108,7 @@ async function main() {
   await updateTask(chen, { id: l1.id, status: 'to_review' });
   await updateTask(liu, { id: l1.id, status: 'reviewing' });
   await createTask(liu, { title: '图片资源转 WebP', requirementId: loading.id, assigneeId: ids.沈清, dueDate: day(4) });
-  await addComment(chen, { node: { type: 'requirement', id: loading.id }, body: '先不上 HTTP/3，CDN 那边灰度还不稳定。', isDecision: true, deciderIds: [ids.陈默] });
+  await addComment(chen, { node: { type: 'requirement', id: loading.id }, body: '先不上 HTTP/3，CDN 那边灰度还不稳定。' });
 
   const crash = await createRequirement(liu, { title: 'iOS 15 上音频偶发无声', topicId: infra.id, type: 'bug', priority: 'P1', ownerId: ids.沈清, status: 'in_progress', tags: ['兼容性'] });
   await updateRequirement(liu, { id: crash.id, blocked: true, blockedReason: '复现不了，需要有 iOS 15 设备的同学帮忙抓日志。' });

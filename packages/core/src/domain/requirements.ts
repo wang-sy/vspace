@@ -38,7 +38,6 @@ import {
   isoOrNull,
   loadUsers,
   statusHistory,
-  toComments,
   toRequirementSummaries,
   toTaskSummaries,
 } from './views.ts';
@@ -104,18 +103,6 @@ export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementD
   ]);
   const participantUsers = await loadUsers(db, participants.map((p) => p.userId));
   const sourceRefs = await findNodeRefs(db, sources.map((s) => ({ type: 'idea', id: s.ideaId })));
-  const decisionRows = await db.comment.findMany({
-    where: {
-      isDecision: true,
-      supersededBy: null,
-      retracted: false,
-      OR: [
-        { nodeType: 'requirement', nodeId: id },
-        { nodeType: 'task', nodeId: { in: taskRows.map((t) => t.id) } },
-      ],
-    },
-    orderBy: { decidedAt: 'desc' },
-  });
   const openTasks = taskRows.filter((t) => !isTaskClosed(t.status)).length;
 
   return {
@@ -130,7 +117,6 @@ export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementD
     links,
     tasks: await toTaskSummaries(db, taskRows),
     openTasksAfterShipping: REQUIREMENT_SHIPPING.includes(summary.status) ? openTasks : 0,
-    decisions: await toComments(db, decisionRows),
     statusHistory: history,
     createdBy: user(row.createdById),
     createdVia: row.createdVia as Via,
@@ -301,7 +287,7 @@ export async function updateRequirement(
       ctx.actor,
       { type: 'requirement', id: current.id },
       { kind: 'changed', changes: changes.changes, ...(input.reason ? { reason: input.reason } : {}) },
-      cancelled ? { body: input.reason, decision: true } : {},
+      cancelled ? { body: input.reason } : {},
     );
     if (cancelled) await cancelOpenTasks(tx, ctx.actor, current.id, input.cancelTaskIds);
     await touch(tx, 'requirement', current.id, now);

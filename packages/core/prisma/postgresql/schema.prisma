@@ -247,9 +247,6 @@ model Comment {
   body         String    @default("")
   links        String    @default("[]")
   event        String?
-  isDecision   Boolean   @default(false)
-  decidedAt    DateTime?
-  supersededBy String?
   resolved     Boolean   @default(false)
   retracted    Boolean   @default(false)
   editedAt     DateTime?
@@ -257,7 +254,6 @@ model Comment {
 
   @@index([nodeType, nodeId, createdAt])
   @@index([parentId])
-  @@index([isDecision, decidedAt])
 }
 
 model CommentVersion {
@@ -268,13 +264,6 @@ model CommentVersion {
   createdAt DateTime @default(now())
 
   @@index([commentId])
-}
-
-model CommentDecider {
-  commentId String
-  userId    String
-
-  @@id([commentId, userId])
 }
 
 model CommentMention {

@@ -247,29 +247,22 @@ export interface CommentViewOptions {
   threaded?: boolean;
 }
 
-/** 组装评论：作者、决策人、所属节点、链接卡片，以及（可选）回复折叠。 */
+/** 组装评论：作者、所属节点、链接卡片，以及（可选）回复折叠。 */
 export async function toComments(
   tx: Tx,
   rows: CommentRow[],
   options: CommentViewOptions = {},
 ): Promise<Comment[]> {
-  const ids = rows.map((c) => c.id);
-  const deciders = await tx.commentDecider.findMany({ where: { commentId: { in: ids } } });
   const [user, nodes] = await Promise.all([
-    loadUsers(tx, [
-      ...rows.flatMap((c) => [c.authorId, c.actorId]),
-      ...deciders.map((d) => d.userId),
-    ]),
+    loadUsers(
+      tx,
+      rows.flatMap((c) => [c.authorId, c.actorId]),
+    ),
     findNodeRefs(
       tx,
       rows.map((c) => ({ type: c.nodeType as NodeType, id: c.nodeId })),
     ),
   ]);
-  const decidersOf = new Map<string, UserRef[]>();
-  for (const d of deciders) {
-    const ref = user(d.userId);
-    if (ref) decidersOf.set(d.commentId, [...(decidersOf.get(d.commentId) ?? []), ref]);
-  }
   const fallbackNode = (c: CommentRow): NodeRef => ({
     type: c.nodeType as NodeType,
     id: c.nodeId,
@@ -291,10 +284,6 @@ export async function toComments(
       body: c.retracted ? '' : c.body,
       links: urls.map(classifyLink),
       event: parseEvent(c.event),
-      isDecision: c.isDecision,
-      decidedAt: isoOrNull(c.decidedAt),
-      deciders: decidersOf.get(c.id) ?? [],
-      supersededBy: c.supersededBy,
       resolved: c.resolved,
       retracted: c.retracted,
       edited: c.editedAt !== null,

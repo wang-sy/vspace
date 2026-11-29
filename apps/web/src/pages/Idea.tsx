@@ -58,7 +58,7 @@ function IdeaView({ idea }: { idea: IdeaDetail }) {
         <TextBlock
           value={idea.conclusion}
           onSave={(c) => save({ conclusion: c, ...(idea.status === 'open' || idea.status === 'discussing' ? { status: 'concluded' } : {}) })}
-          emptyText="讨论有结论了？写下来，会自动记为一条决策"
+          emptyText="讨论有结论了？写下来"
           placeholder="结论是什么、谁拍板、下一步做什么"
           rows={4}
         />
@@ -131,7 +131,7 @@ function IdeaView({ idea }: { idea: IdeaDetail }) {
           </>
         }
       >
-        <p className="mb-2 text-[13px] text-ink-3">{concluding === 'closed' ? '为什么不做了？' : '讨论的结论是什么？'}结论会记为一条决策。</p>
+        <p className="mb-2 text-[13px] text-ink-3">{concluding === 'closed' ? '为什么不做了？' : '讨论的结论是什么？'}</p>
         <Textarea autoFocus rows={4} value={conclusion} onChange={(e) => setConclusion(e.target.value)} />
       </Dialog>
     </Page>

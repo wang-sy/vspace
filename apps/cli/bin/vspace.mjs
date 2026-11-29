@@ -19,7 +19,7 @@ const HELP = `用法：vspace <命令> [参数]
   req add <标题> [--topic T] [--owner 用户ID] [--priority P1]
   task add <标题> [--req 需求ID] [--topic T] [--assignee 用户ID]
   status <req|task> <ID> <状态>   例如 vspace status task t_123 done
-  comment <类型> <ID> <内容> [--decision]
+  comment <类型> <ID> <内容>
   tools                       列出全部工具
   call <工具名> [JSON]          直接调用任意工具，例如 vspace call search '{"query":"分享"}'
 
@@ -110,7 +110,6 @@ async function main() {
       server: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       topic: { type: 'string' }, req: { type: 'string' }, owner: { type: 'string' }, assignee: { type: 'string' },
       priority: { type: 'string' }, desc: { type: 'string' }, mine: { type: 'boolean' }, all: { type: 'boolean' },
-      decision: { type: 'boolean' },
     },
   });
   const [cmd, sub, ...rest] = args;
@@ -173,8 +172,8 @@ async function main() {
       const [id, ...words] = rest;
       const type = { req: 'requirement', task: 'task', idea: 'idea', topic: 'topic' }[sub] ?? sub;
       if (!id || !words.length) fail(HELP);
-      const d = await call(cfg, 'add_comment', { node: { type, id }, body: words.join(' '), isDecision: o.decision || undefined });
-      return out(d, () => console.log(o.decision ? '已记录决策。' : '已评论。'));
+      const d = await call(cfg, 'add_comment', { node: { type, id }, body: words.join(' ') });
+      return out(d, () => console.log('已评论。'));
     }
     case 'tools': {
       const d = await request(cfg, 'GET', '/api/tools');

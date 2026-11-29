@@ -1,4 +1,4 @@
-// 团队概况：每个人在做什么、阻塞、临近上线、最近决策和进展。Topic 概览和「和我相关 · 团队」共用。
+// 团队概况：每个人在做什么、阻塞、临近上线和最近进展。Topic 概览和「和我相关 · 团队」共用。
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -6,7 +6,7 @@ import type { PersonWork, TopicOverview } from '@vspace/core/contracts';
 import { REQUIREMENT_STATUS_LABELS, TASK_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { daysUntil, shortDate } from '../lib/time.ts';
-import { ActivityFeed, DecisionItem } from '../components/feed.tsx';
+import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { BlockedList } from '../components/rows.tsx';
 import { Avatar, cx, EmptyState, ErrorState, Loading, PriorityMark, Section, StatusDot } from '../components/ui.tsx';
@@ -66,17 +66,6 @@ export function TeamOverview({ topicId }: { topicId?: string }) {
                 );
               })}
             </ul>
-          )}
-        </Section>
-        <Section title="最近决策" count={o.recentDecisions.length}>
-          {o.recentDecisions.length === 0 ? (
-            <div className="text-[13px] text-ink-3">还没有记录决策。在讨论里把结论标为决策，就会出现在这里。</div>
-          ) : (
-            <div className="rounded-lg border border-line bg-white">
-              {o.recentDecisions.map((c) => (
-                <DecisionItem key={c.id} comment={c} />
-              ))}
-            </div>
           )}
         </Section>
       </div>

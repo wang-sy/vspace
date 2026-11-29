@@ -52,7 +52,7 @@ export function LoginPage() {
 
   return (
     <AuthCard title="登录">
-      <p className="mb-5 text-sm text-ink-2">团队的想法、需求、任务和决策都在这里。</p>
+      <p className="mb-5 text-sm text-ink-2">团队的想法、需求和任务都在这里。</p>
       {error && <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>}
       <Button
         variant="primary"

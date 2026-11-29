@@ -117,7 +117,6 @@ export interface RequirementDetail extends RequirementSummary, Audit {
   tasks: TaskSummary[];
   /** 需求已进入待上线及之后、但仍有未完成任务时的数量；否则为 0。 */
   openTasksAfterShipping: number;
-  decisions: Comment[];
   statusHistory: StatusPeriod[];
 }
 
@@ -206,10 +205,6 @@ export interface Comment {
   body: string;
   links: LinkCard[];
   event: SystemEvent | null;
-  isDecision: boolean;
-  decidedAt: string | null;
-  deciders: UserRef[];
-  supersededBy: string | null;
   resolved: boolean;
   retracted: boolean;
   edited: boolean;
@@ -237,7 +232,6 @@ export interface TopicOverview {
   blocked: (RequirementSummary | TaskSummary)[];
   upcoming: RequirementSummary[];
   recentProgress: Comment[];
-  recentDecisions: Comment[];
 }
 
 export interface MyItems {

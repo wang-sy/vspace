@@ -1,4 +1,4 @@
-// Topic 页：概览 / 需求 / 任务 / 决策 / 动态。
+// Topic 页：概览 / 需求 / 任务 / 动态。
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -6,17 +6,17 @@ import type { Comment, Topic } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction, useUpdate, useUsers } from '../lib/hooks.ts';
 import { Dialog } from '../components/Dialog.tsx';
-import { ActivityFeed, DecisionItem } from '../components/feed.tsx';
+import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Page } from '../components/Layout.tsx';
 import { Popover } from '../components/Picker.tsx';
 import { UserPicker } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
-import { Button, EmptyState, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
+import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
 import { RequirementsView, TasksView } from './lists.tsx';
 import { TeamOverview } from './overview.tsx';
 
-const TABS = ['overview', 'requirements', 'tasks', 'decisions', 'activity'] as const;
+const TABS = ['overview', 'requirements', 'tasks', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 export function TopicPage() {
@@ -92,7 +92,6 @@ function TopicView({ topic }: { topic: Topic }) {
             { value: 'overview', label: '概览' },
             { value: 'requirements', label: '需求', count: topic.counts.activeRequirements },
             { value: 'tasks', label: '任务', count: topic.counts.openTasks },
-            { value: 'decisions', label: '决策' },
             { value: 'activity', label: '动态' },
           ]}
         />
@@ -100,25 +99,9 @@ function TopicView({ topic }: { topic: Topic }) {
       {tab === 'overview' && <TeamOverview topicId={topic.id} />}
       {tab === 'requirements' && <RequirementsView topic={ref} />}
       {tab === 'tasks' && <TasksView topic={ref} />}
-      {tab === 'decisions' && <TopicDecisions topicId={topic.id} />}
       {tab === 'activity' && <TopicActivity topicId={topic.id} />}
       <EditTopicDialog topic={topic} open={editing} onClose={() => setEditing(false)} />
     </Page>
-  );
-}
-
-function TopicDecisions({ topicId }: { topicId: string }) {
-  const q = useQuery({ queryKey: ['decisions', topicId], queryFn: () => api.get<Comment[]>('/api/decisions', { topicId }) });
-  if (q.isLoading) return <Loading />;
-  if (q.isError) return <ErrorState error={q.error} />;
-  if (!q.data?.length)
-    return <EmptyState icon="gavel" title="还没有决策" hint="在需求或任务的讨论里，把达成一致的结论标为「决策」，就会汇总到这里。" />;
-  return (
-    <div className="max-w-3xl rounded-lg border border-line bg-white">
-      {q.data.map((c) => (
-        <DecisionItem key={c.id} comment={c} />
-      ))}
-    </div>
   );
 }
 

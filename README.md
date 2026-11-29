@@ -1,6 +1,6 @@
 # VSpace
 
-团队自部署的需求协作空间。用 **Topic → 需求 → 任务** 组织正在做和要做的事，配合想法池、标签、评论和决策。网页、MCP、命令行共用同一套领域逻辑；所有变更都会写成人能读懂的系统评论，并通过飞书通知相关的人。
+团队自部署的需求协作空间。用 **Topic → 需求 → 任务** 组织正在做和要做的事，配合想法池、标签和评论。网页、MCP、命令行共用同一套领域逻辑；所有变更都会写成人能读懂的系统评论，并通过飞书通知相关的人。
 
 需求与设计见 [spec](spec/01-overview.md)，页面说明见 [spec/03-pages.md](spec/03-pages.md)。
 
@@ -79,6 +79,6 @@ apps/web        React 网页
 apps/cli        命令行
 packages/core   领域模型、Prisma、校验、事件描述
 packages/skill  给 Agent 的使用说明
-spec            需求、页面、决策记录
+spec            需求、页面、设计决定记录
 deploy          Docker 部署
 ```

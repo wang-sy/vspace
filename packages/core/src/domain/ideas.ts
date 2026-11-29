@@ -126,14 +126,14 @@ export async function updateIdea(ctx: Ctx, input: UpdateIdeaInput): Promise<Idea
     if (changes.empty) return;
 
     await tx.idea.update({ where: { id: current.id }, data: { ...data, ...modifiedBy(ctx.actor) } });
-    // 写下结论时，这条系统评论同时就是一条决策。
-    const decision = changes.has('conclusion') && Boolean(conclusion);
+    // 写下结论时，把结论正文写进这条系统评论，讨论里直接能看到。
+    const withBody = changes.has('conclusion') && Boolean(conclusion);
     await recordEvent(
       tx,
       ctx.actor,
       { type: 'idea', id: current.id },
       { kind: 'changed', changes: changes.changes },
-      decision ? { body: conclusion, decision: true } : {},
+      withBody ? { body: conclusion } : {},
     );
   });
   return getIdea(ctx, input.id);

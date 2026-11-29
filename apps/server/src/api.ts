@@ -61,14 +61,11 @@ export function apiRoutes(deps: Deps) {
   app.get('/topics/:id', async (c) => c.json(await core.getTopic(ctx(c), c.req.param('id'))));
   app.patch('/topics/:id', async (c) => c.json(await core.updateTopic(ctx(c), await bodyWithId(c, core.updateTopicInput))));
 
-  // ---------- 概览、动态、决策、搜索 ----------
+  // ---------- 概览、动态、搜索 ----------
   app.get('/overview', async (c) =>
     c.json(await core.overview(ctx(c), parseQuery(c, z.object({ topicId: z.string().optional() })))),
   );
   app.get('/activity', async (c) => c.json(await core.activity(ctx(c), parseQuery(c, core.activityInput))));
-  app.get('/decisions', async (c) =>
-    c.json(await core.listDecisions(ctx(c), parseQuery(c, core.listDecisionsInput.omit({ node: true })))),
-  );
   app.get('/search', async (c) => c.json(await core.search(ctx(c), parseQuery(c, core.searchInput))));
 
   // ---------- 想法 ----------
@@ -127,12 +124,11 @@ export function apiRoutes(deps: Deps) {
   const nodeQuery = z.object({
     type: core.nodeTypeSchema,
     id: z.string().min(1),
-    decisionsOnly: z.boolean().optional(),
     field: z.string().optional(),
   });
   app.get('/comments', async (c) => {
     const q = parseQuery(c, nodeQuery);
-    return c.json(await core.listComments(ctx(c), { node: { type: q.type, id: q.id }, decisionsOnly: q.decisionsOnly }));
+    return c.json(await core.listComments(ctx(c), { node: { type: q.type, id: q.id } }));
   });
   app.get('/history', async (c) => {
     const q = parseQuery(c, nodeQuery);
@@ -145,9 +141,6 @@ export function apiRoutes(deps: Deps) {
   app.get('/comments/:id', async (c) => c.json(await core.getCommentThread(ctx(c), c.req.param('id'))));
   app.get('/comments/:id/versions', async (c) => c.json(await core.commentVersions(ctx(c), c.req.param('id'))));
   app.post('/comments/:id/retract', async (c) => c.json(await core.retractComment(ctx(c), c.req.param('id'))));
-  app.post('/comments/:id/decision', async (c) =>
-    c.json(await core.markDecision(ctx(c), await bodyWithId(c, core.markDecisionInput))),
-  );
   app.post('/comments/:id/resolve', async (c) => {
     const { resolved } = await body(c, z.object({ resolved: z.boolean() }));
     return c.json(await core.resolveComment(ctx(c), c.req.param('id'), resolved));

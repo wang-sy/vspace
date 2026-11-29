@@ -22,7 +22,6 @@ const paths = {
   calendar: 'M5 6h14v14H5zM5 10h14M9 3v4M15 3v4',
   logout: 'M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10',
   flag: 'M5 21V4M5 4h11l-2 4 2 4H5',
-  gavel: 'M4 20h10M14.5 4.5l5 5M9 10l5-5M11.5 12.5l-6 6M8.5 8.5l7 7',
   tag: 'M3 12V4h8l9 9-8 8zM7.5 7.5h.01',
   list: 'M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01',
   board: 'M4 4h5v16H4zM10 4h5v10h-5zM16 4h4v13h-4z',

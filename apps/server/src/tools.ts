@@ -25,7 +25,7 @@ export const tools: Tool[] = [
   // ---------- 看全局 ----------
   tool(
     'get_dashboard',
-    '团队概览：每个人在做的需求和任务、被阻塞的事项、即将上线的需求、最近进展和最近决策。传 topicId 只看某个 Topic。',
+    '团队概览：每个人在做的需求和任务、被阻塞的事项、即将上线的需求、最近进展。传 topicId 只看某个 Topic。',
     z.object({ topicId: z.string().optional().describe('Topic ID；不传看全部') }),
     (ctx, input) => core.overview(ctx, input),
   ),
@@ -63,7 +63,7 @@ export const tools: Tool[] = [
   ),
   tool(
     'update_idea',
-    '更新想法：标题、描述、标签、状态、结论。状态改为已有结论或已关闭时要写结论，结论会记为决策。',
+    '更新想法：标题、描述、标签、状态、结论。状态改为已有结论或已关闭时要写结论。',
     core.updateIdeaInput,
     (ctx, input) => core.updateIdea(ctx, input),
   ),
@@ -83,7 +83,7 @@ export const tools: Tool[] = [
   ),
   tool(
     'get_requirement',
-    '查看需求详情：任务、决策、状态停留时长、关联项、来源想法。完整讨论用 list_comments 查。',
+    '查看需求详情：任务、状态停留时长、关联项、来源想法。完整讨论用 list_comments 查。',
     byId('需求'),
     (ctx, input) => core.getRequirement(ctx, input.id),
   ),
@@ -143,7 +143,7 @@ export const tools: Tool[] = [
     core.listByTags(ctx, input),
   ),
 
-  // ---------- 评论与决策 ----------
+  // ---------- 评论 ----------
   tool(
     'list_comments',
     '列出一个节点的评论与变更记录（按时间正序，回复挂在顶层评论下）。',
@@ -152,7 +152,7 @@ export const tools: Tool[] = [
   ),
   tool(
     'add_comment',
-    '在想法、需求、任务或 Topic 下评论，或回复某条评论。可以 @人、附链接、标记为决策。',
+    '在想法、需求、任务或 Topic 下评论，或回复某条评论。可以 @人、附链接。',
     core.addCommentInput,
     (ctx, input) => core.addComment(ctx, input),
   ),
@@ -161,12 +161,6 @@ export const tools: Tool[] = [
   ),
   tool('retract_comment', '撤回自己的评论。', byId('评论'), (ctx, input) => core.retractComment(ctx, input.id)),
   tool(
-    'mark_decision',
-    '把一条评论标记为决策或取消标记；可以补充拍板时间、决策人，或指出被哪条新决策推翻。',
-    core.markDecisionInput,
-    (ctx, input) => core.markDecision(ctx, input),
-  ),
-  tool(
     'resolve_comment',
     '把一条顶层评论的讨论标记为已解决或重新打开。',
     z.object({ id: z.string().min(1), resolved: z.boolean() }),
@@ -174,12 +168,6 @@ export const tools: Tool[] = [
   ),
   tool('get_comment_thread', '查看一条评论及其全部回复。', byId('评论'), (ctx, input) =>
     core.getCommentThread(ctx, input.id),
-  ),
-  tool(
-    'list_decisions',
-    '查决策记录。可按节点、Topic（含其下需求和任务）、标签、决策人、时间范围、关键词筛选。',
-    core.listDecisionsInput,
-    (ctx, input) => core.listDecisions(ctx, input),
   ),
   tool(
     'get_history',

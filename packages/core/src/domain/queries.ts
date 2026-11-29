@@ -1,4 +1,4 @@
-// 跨对象的查询：我的待办、团队概览、动态、决策记录、变更记录、搜索。
+// 跨对象的查询：我的待办、团队概览、动态、变更记录、搜索。
 import type { Prisma } from '@prisma/client';
 import type {
   Comment,
@@ -13,21 +13,18 @@ import {
   IDEA_CLOSED,
   REQUIREMENT_CLOSED,
   TASK_CLOSED,
-  type NodeType,
   type Via,
 } from '../contracts/enums.ts';
 import type {
   ActivityInput,
   HistoryInput,
-  ListDecisionsInput,
   ListUsersInput,
   SearchInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
 import type { Ctx } from './context.ts';
 import { parseEvent } from './journal.ts';
-import { getNodeRef, resolveTagsForFilter, resolveTopic, resolveUser } from './refs.ts';
-import { tagFilterIds } from './tags.ts';
+import { getNodeRef, resolveTopic } from './refs.ts';
 import {
   iso,
   loadUsers,
@@ -117,18 +114,11 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
 
   const scopeFilter: NodeFilter = scope ? { OR: scope.filter } : {};
   const since = new Date(Date.now() - 7 * DAY);
-  const [progressRows, decisionRows] = await Promise.all([
-    db.comment.findMany({
-      where: { ...scopeFilter, kind: 'system', createdAt: { gte: since } },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    }),
-    db.comment.findMany({
-      where: { ...scopeFilter, isDecision: true, retracted: false },
-      orderBy: { decidedAt: 'desc' },
-      take: 10,
-    }),
-  ]);
+  const progressRows = await db.comment.findMany({
+    where: { ...scopeFilter, kind: 'system', createdAt: { gte: since } },
+    orderBy: { createdAt: 'desc' },
+    take: 200,
+  });
   const milestones = ['reviewing', 'ready', 'rolling_out', 'done'];
   const progress = progressRows
     .filter((c) => {
@@ -149,7 +139,6 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
     blocked,
     upcoming,
     recentProgress: await toComments(db, progress),
-    recentDecisions: await toComments(db, decisionRows),
   };
 }
 
@@ -231,43 +220,6 @@ export async function activity(ctx: Ctx, input: ActivityInput = {}): Promise<Com
     where,
     orderBy: { createdAt: 'desc' },
     take: input.limit ?? 50,
-  });
-  return toComments(db, rows);
-}
-
-export async function listDecisions(ctx: Ctx, input: ListDecisionsInput = {}): Promise<Comment[]> {
-  const db = ctx.db;
-  const where: Prisma.CommentWhereInput = { isDecision: true, retracted: false };
-  const and: Prisma.CommentWhereInput[] = [];
-  if (!input.includeSuperseded) where.supersededBy = null;
-  if (input.node) and.push({ nodeType: input.node.type, nodeId: input.node.id });
-  if (input.topicId) {
-    const scope = await topicScope(db, (await resolveTopic(db, input.topicId)).id);
-    and.push({ OR: scope.filter });
-  }
-  if (input.tags?.length) {
-    const tagIds = await resolveTagsForFilter(db, input.tags);
-    if (!tagIds) return [];
-    const types: NodeType[] = ['idea', 'requirement', 'task'];
-    const ids = await Promise.all(types.map((t) => tagFilterIds(db, t, tagIds)));
-    and.push({ OR: types.map((t, i) => ({ nodeType: t, nodeId: { in: ids[i] ?? [] } })) });
-  }
-  if (input.deciderId) {
-    const user = await resolveUser(db, input.deciderId);
-    const rows = await db.commentDecider.findMany({ where: { userId: user.id } });
-    and.push({ id: { in: rows.map((r) => r.commentId) } });
-  }
-  if (input.after || input.before) {
-    where.decidedAt = {
-      ...(input.after ? { gte: new Date(input.after) } : {}),
-      ...(input.before ? { lte: new Date(input.before) } : {}),
-    };
-  }
-  if (input.query) and.push({ body: { contains: input.query } });
-  const rows = await db.comment.findMany({
-    where: { ...where, AND: and },
-    orderBy: { decidedAt: 'desc' },
-    take: input.limit ?? 100,
   });
   return toComments(db, rows);
 }
