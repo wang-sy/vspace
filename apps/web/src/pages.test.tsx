@@ -225,3 +225,132 @@ it('相对时间提供可读文本和完整时间提示', async () => {
   expect(time.getAttribute('dateTime')).toBe(value);
   expect(time.getAttribute('title')).toBeTruthy();
 });
+
+it('创建时的初始字段动态合并为一条，评论操作收进菜单', async () => {
+  const createdAt = '2026-11-29T10:00:00.000Z';
+  mount(
+    <CommentStream
+      detail={{
+        node: { ...req, createdAt, createdBy: 'u1' },
+        comments: [
+          {
+            id: 'e1',
+            nodeId: 'r1',
+            nodeKind: 'requirement',
+            system: true,
+            createdAt,
+            payload: { field: 'ownerId', oldValue: null, newValue: 'example:林夏', actor: 'u1' },
+          },
+          {
+            id: 'e2',
+            nodeId: 'r1',
+            nodeKind: 'requirement',
+            system: true,
+            createdAt,
+            payload: { field: 'topicId', oldValue: null, newValue: 'abc', actor: 'u1' },
+          },
+          {
+            id: 'c1',
+            nodeId: 'r1',
+            nodeKind: 'requirement',
+            authorId: 'u1',
+            content: '讨论一下',
+            createdAt,
+            links: [],
+          },
+        ],
+      }}
+    />,
+  );
+  fireEvent.click(screen.getByText('展开 1 条动态'));
+  expect(screen.getByText(/创建了需求/)).toBeTruthy();
+  expect(screen.queryByText(/example:/)).toBeNull();
+  expect(screen.getByLabelText('评论操作').closest('details')?.hasAttribute('open')).toBe(false);
+});
+
+it('参与人以姓名标签展示并可添加', async () => {
+  const { Fields } = await import('./components/shared');
+  const update = vi.fn();
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path === '/api/users'
+          ? [
+              { id: 'u1', name: '林夏' },
+              { id: 'u2', name: '周舟' },
+            ]
+          : [],
+    })),
+  );
+  mount(<Fields n={{ ...req, participantIds: ['u1'] }} update={update} />);
+  expect(await screen.findByText('林夏')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('添加参与人'), { target: { value: 'u2' } });
+  expect(update).toHaveBeenCalledWith({ participantIds: ['u1', 'u2'] });
+});
+
+it('系统动态解析操作者和关联事项，提供可点击链接', async () => {
+  const { SystemEvent } = await import('./components/SystemEvent');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path === '/api/users'
+          ? [{ id: 'example:林夏', name: '林夏' }]
+          : path === '/api/requirement'
+            ? [req]
+            : [],
+    })),
+  );
+  mount(
+    <SystemEvent
+      node={{ id: 'r1' }}
+      event={{
+        id: 'e1',
+        nodeId: 'r1',
+        createdAt: new Date().toISOString(),
+        payload: { field: 'link', newValue: 'r1', actor: 'example:林夏' },
+      }}
+    />,
+  );
+  expect(await screen.findByRole('link', { name: '需求「未归类需求」' })).toBeTruthy();
+  expect(screen.getByText(/林夏/)).toBeTruthy();
+  expect(screen.queryByText(/example:/)).toBeNull();
+});
+
+it('Topic 状态使用中文，参与人字段不使用原生多选框', async () => {
+  const { Status, Fields } = await import('./components/shared');
+  mount(
+    <>
+      <Status n={{ kind: 'topic', status: 'active', archived: false }} />
+      <Fields n={{ ...req, participantIds: [] }} update={vi.fn()} />
+    </>,
+  );
+  expect(screen.getByText('进行中')).toBeTruthy();
+  expect(screen.getByLabelText('添加参与人').hasAttribute('multiple')).toBe(false);
+});
+
+it('事项列表展示列头并支持标题排序', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => ({
+      ok: true,
+      json: async () =>
+        path.startsWith('/api/requirement')
+          ? [
+              { ...req, id: 'r2', title: '乙事项' },
+              { ...req, title: '甲事项' },
+            ]
+          : [],
+    })),
+  );
+  mount(<Pool globalTags={[]} />);
+  await screen.findByText('乙事项');
+  expect(screen.getByRole('button', { name: '标题' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '标题' }));
+  const table = screen.getByRole('table', { name: '事项列表' });
+  const links = Array.from(table.querySelectorAll('a')).map((item) => item.textContent);
+  expect(links).toEqual(['甲事项', '乙事项']);
+});

@@ -28,6 +28,8 @@ export function Detail() {
   const location = useLocation();
   const { data: d, error } = useData(`/api/${kind}/${id}`, !!labels[kind]);
   const [tab, setTab] = useState('需求');
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [title, setTitle] = useState('');
   const a = useAction();
   useEffect(() => {
     if (d && location.hash)
@@ -46,10 +48,39 @@ export function Detail() {
       </div>
       <div className="detail-head">
         <div>
-          <div className="eyebrow">
-            {labels[kind]} / {id.slice(0, 8)}
-          </div>
-          <h1>{n.title}</h1>
+          <div className="breadcrumb">{labels[kind]}</div>
+          {editingTitle ? (
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (title.trim()) update({ title: title.trim() });
+                setEditingTitle(false);
+              }}
+            >
+              <input
+                aria-label="编辑标题"
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+                autoFocus
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') setEditingTitle(false);
+                }}
+              />
+              <button type="submit">保存</button>
+            </form>
+          ) : (
+            <h1>
+              <button
+                className="title-edit"
+                onClick={() => {
+                  setTitle(n.title);
+                  setEditingTitle(true);
+                }}
+              >
+                {n.title}
+              </button>
+            </h1>
+          )}
           <div className="inline">
             <Status n={n} />
             {n.priority && (
@@ -59,26 +90,35 @@ export function Detail() {
             <span className="meta">最后活动 {date(n.lastActivityAt)}</span>
           </div>
         </div>
-        <button
-          className="secondary"
-          onClick={() => {
-            const title = prompt('修改标题', n.title);
-            if (title?.trim()) update({ title });
-          }}
-        >
-          编辑标题
-        </button>
+        <details className="detail-menu">
+          <summary aria-label="更多操作">⋯</summary>
+          <button
+            className="text"
+            onClick={() => navigator.clipboard.writeText(window.location.href)}
+          >
+            复制链接
+          </button>
+        </details>
       </div>
+      {n.blocked && (
+        <div className="warning" role="status">
+          已阻塞：{n.blockedReason || '未填写原因'}
+        </div>
+      )}
       {kind === 'topic' ? (
-        <>
-          <TopicBody node={n} tab={tab} setTab={setTab} />
-          <Panel title="Topic 信息">
-            <Fields n={n} update={update} />
-          </Panel>
-          <Panel title="评论">
-            <CommentStream detail={d} />
-          </Panel>
-        </>
+        <div className="detail-layout">
+          <div>
+            <TopicBody node={n} tab={tab} setTab={setTab} />
+            <Panel title="评论">
+              <CommentStream detail={d} />
+            </Panel>
+          </div>
+          <div>
+            <Panel title="基本信息">
+              <Fields n={n} update={update} />
+            </Panel>
+          </div>
+        </div>
       ) : (
         <div className="detail-layout">
           <div>
@@ -96,7 +136,19 @@ export function Detail() {
                 </button>
               }
             >
-              <p className="prose">{n.description || '暂无描述'}</p>
+              <p className="prose">
+                {n.description || (
+                  <button
+                    className="text"
+                    onClick={() => {
+                      const description = prompt('添加描述');
+                      if (description) update({ description });
+                    }}
+                  >
+                    添加描述
+                  </button>
+                )}
+              </p>
             </Panel>
             {kind === 'idea' && (
               <>

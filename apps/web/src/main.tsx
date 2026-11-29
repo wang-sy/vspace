@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import './style.css';
 import type { Row } from './components/shared';
@@ -19,9 +19,55 @@ export { CommentStream } from './components/shared';
 
 function App() {
   const me = useData('/auth/status');
+  const location = useLocation();
+  const section =
+    (
+      {
+        '/': '首页看板',
+        '/topics': 'Topic',
+        '/pool': '需求池',
+        '/ideas': '想法池',
+        '/decisions': '决策记录',
+        '/tags': '标签',
+        '/my': '我的',
+      } as Record<string, string>
+    )[location.pathname] ||
+    labels[location.pathname.split('/')[1]] ||
+    '工作空间';
   const [globalTags, setGlobalTags] = useState<string[]>([]);
   const [quick, setQuick] = useState('');
+  const [quickTopic, setQuickTopic] = useState('');
+  const [quickOwner, setQuickOwner] = useState('');
+  const quickTopics = useData('/api/topic', !!me.data);
+  const quickUsers = useData('/api/users', !!me.data);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [search, setSearch] = useState('');
+  const results = useData(`/api/search?q=${encodeURIComponent(search)}`, search.trim().length > 0);
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setQuick('');
+        setMenuOpen(false);
+        setSearch('');
+      }
+      if (
+        event.target instanceof HTMLInputElement ||
+        event.target instanceof HTMLTextAreaElement ||
+        event.target instanceof HTMLSelectElement
+      )
+        return;
+      if (event.key.toLowerCase() === 'c') {
+        event.preventDefault();
+        setQuick('requirement');
+      }
+      if (event.key === '/') {
+        event.preventDefault();
+        document.getElementById('global-search')?.focus();
+      }
+    }
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
   const tags = useData('/api/tags', !!me.data);
   if (me.isLoading) return <div className="loading">正在进入工作空间…</div>;
   if (!me.data) return <Login />;
@@ -77,17 +123,43 @@ function App() {
           >
             ☰
           </button>
-          <span>VSpace</span>
+          <span>{section}</span>
           <div className="top-actions">
+            <div className="search-box">
+              <input
+                id="global-search"
+                aria-label="全局搜索"
+                placeholder="搜索事项"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+              {search && (
+                <div className="search-results">
+                  {Array.isArray(results.data) && results.data.length ? (
+                    results.data.map((item: Row) => (
+                      <Link
+                        key={item.id}
+                        to={`/${item.kind}/${item.id}`}
+                        onClick={() => setSearch('')}
+                      >
+                        {labels[item.kind] || '事项'} · {item.title}
+                      </Link>
+                    ))
+                  ) : (
+                    <span>没有找到匹配事项</span>
+                  )}
+                </div>
+              )}
+            </div>
             <select
-              aria-label="全局标签筛选"
+              aria-label="按标签筛选"
               value=""
               onChange={(e) => {
                 if (e.target.value && !globalTags.includes(e.target.value))
                   setGlobalTags([...globalTags, e.target.value]);
               }}
             >
-              <option value="">＋ 全局标签筛选</option>
+              <option value="">＋ 按标签筛选</option>
               {((tags.data as Row[]) || [])
                 .filter((t) => !t.archived)
                 .map((t) => (
@@ -119,14 +191,56 @@ function App() {
         {quick && (
           <div className="quick-modal">
             <div className="tabs">
-              {['idea', 'requirement', 'task'].map((k) => (
+              {['idea', 'requirement', 'task', 'bug', 'topic'].map((k) => (
                 <button className={quick === k ? 'active' : ''} key={k} onClick={() => setQuick(k)}>
-                  {labels[k]}
+                  {k === 'bug' ? 'Bug' : labels[k]}
                 </button>
               ))}
               <button onClick={() => setQuick('')}>关闭</button>
             </div>
-            <Quick kind={quick} onDone={() => setQuick('')} />
+            <div className="inline">
+              <label>
+                Topic{' '}
+                <select
+                  value={quickTopic}
+                  onChange={(event) => setQuickTopic(event.target.value)}
+                  disabled={quick === 'topic'}
+                >
+                  <option value="">无 Topic</option>
+                  {((quickTopics.data as Row[]) || []).map((topic) => (
+                    <option value={topic.id} key={topic.id}>
+                      {topic.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                负责人{' '}
+                <select value={quickOwner} onChange={(event) => setQuickOwner(event.target.value)}>
+                  <option value="">未指定</option>
+                  {((quickUsers.data as Row[]) || []).map((user) => (
+                    <option value={user.id} key={user.id}>
+                      {user.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <Quick
+              kind={quick === 'bug' ? 'requirement' : quick}
+              extra={{
+                ...(quickTopic && quick !== 'topic' ? { topicId: quickTopic } : {}),
+                ...(quickOwner
+                  ? { [quick === 'task' ? 'assigneeId' : 'ownerId']: quickOwner }
+                  : {}),
+                ...(quick === 'bug' ? { type: 'Bug' } : {}),
+              }}
+              onDone={() => {
+                setQuick('');
+                setQuickTopic('');
+                setQuickOwner('');
+              }}
+            />
           </div>
         )}
         <div className="content">

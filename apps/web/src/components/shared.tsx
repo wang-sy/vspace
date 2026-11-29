@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge } from './Badge';
 import { Panel } from './Panel';
 import { SystemEvent } from './SystemEvent';
+import { RelativeTime } from './RelativeTime';
 export { Badge } from './Badge';
 export { Panel } from './Panel';
 import { useAction, useData } from '../hooks/data';
@@ -34,10 +35,7 @@ export const states: Record<string, string[]> = {
   idea: ['待讨论', '讨论中', '已有结论', '已转需求', '已关闭'],
 };
 
-export const date = (v?: string) =>
-  v
-    ? new Date(v).toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
-    : '—';
+export const date = (v?: string) => (v ? <RelativeTime value={v} /> : '—');
 
 export const url = (n: Row) => `/${n.kind}/${n.id}`;
 
@@ -46,7 +44,7 @@ export function Name({ id }: { id?: string }) {
   return (
     <>
       {(data as Row[] | undefined)?.find((x) => x.id === id)?.name ||
-        (id === 'system' ? '系统' : id || '未指定')}
+        (id === 'system' ? '系统' : id ? '团队成员' : '未指定')}
     </>
   );
 }
@@ -86,6 +84,7 @@ export function Quick({
 
 export function Status({ n }: { n: Row }) {
   const a = useAction();
+  if (n.kind === 'topic') return <Badge>{n.archived ? '已归档' : '进行中'}</Badge>;
   return (
     <select
       aria-label={`${n.title}状态`}
@@ -313,26 +312,43 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
         </label>
       ))}
       {n.kind === 'requirement' && (
-        <label>
-          参与人
-          <select
-            multiple
-            value={n.participantIds || []}
-            onChange={(e) =>
-              update({ participantIds: Array.from(e.target.selectedOptions).map((o) => o.value) })
-            }
-          >
-            {userOptions.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
+        <div className="participant-field">
+          <span>参与人</span>
+          <div>
+            {(n.participantIds || []).map((id: string) => (
+              <button
+                className="chip"
+                key={id}
+                onClick={() =>
+                  update({ participantIds: n.participantIds.filter((x: string) => x !== id) })
+                }
+              >
+                <Name id={id} /> ×
+              </button>
             ))}
-          </select>
-        </label>
+            <select
+              aria-label="添加参与人"
+              value=""
+              onChange={(e) => {
+                if (e.target.value)
+                  update({ participantIds: [...(n.participantIds || []), e.target.value] });
+              }}
+            >
+              <option value="">＋ 添加</option>
+              {userOptions
+                .filter((u) => !(n.participantIds || []).includes(u.id))
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
       )}
       {['requirement', 'topic'].includes(n.kind) && (
         <label>
-          群 ID
+          飞书群 <span className="meta">用于发送团队通知</span>
           <input
             value={n.chatId || ''}
             placeholder="选填"
@@ -355,9 +371,17 @@ export function Fields({ n, update }: { n: Row; update: (x: Row) => void }) {
         </button>
       )}
       {n.kind === 'topic' && (
-        <button className="secondary" onClick={() => update({ archived: !n.archived })}>
-          {n.archived ? '恢复 Topic' : '归档 Topic'}
-        </button>
+        <details>
+          <summary>更多操作</summary>
+          <button
+            className="secondary"
+            onClick={() => {
+              if (n.archived || confirm('确定归档此 Topic？')) update({ archived: !n.archived });
+            }}
+          >
+            {n.archived ? '恢复 Topic' : '归档 Topic'}
+          </button>
+        </details>
       )}
     </div>
   );
@@ -410,9 +434,7 @@ export function History({ id }: { id: string }) {
     <details>
       <summary>状态流转记录</summary>
       {((data as Row[]) || []).map((c) => (
-        <div className="history" key={c.id}>
-          {date(c.createdAt)} · {c.content} · <Name id={c.payload?.actor} />
-        </div>
+        <SystemEvent key={c.id} event={c} node={{ id }} />
       ))}
     </details>
   );
@@ -567,6 +589,22 @@ export function CommentStream({ detail }: { detail: Row }) {
   const users = useData('/api/users');
   const [mentions, setMentions] = useState<string[]>([]);
   const all = detail.comments as Row[];
+  const initialization = all.filter(
+    (c) =>
+      c.system &&
+      !c.parentId &&
+      c.nodeId === detail.node.id &&
+      c.payload?.oldValue == null &&
+      detail.node.createdAt &&
+      c.payload?.actor === detail.node.createdBy &&
+      Math.abs(new Date(c.createdAt).getTime() - new Date(detail.node.createdAt).getTime()) < 1000,
+  );
+  const systemEvents = all.filter((c) => c.system && !c.parentId && !initialization.includes(c));
+  if (initialization.length)
+    systemEvents.unshift({
+      ...initialization[0],
+      payload: { field: 'created', actor: detail.node.createdBy },
+    });
   async function send(parentId?: string) {
     const node = parentId ? all.find((c) => c.id === parentId) : detail.node;
     await a.mutateAsync({
@@ -605,62 +643,74 @@ export function CommentStream({ detail }: { detail: Row }) {
               ↗ {link}
             </a>
           ))}
-        <div className="comment-actions">
-          <button onClick={() => setReply(reply === c.id ? '' : c.id)}>回复</button>
-          {!c.parentId && (
+        <details className="comment-menu">
+          <summary aria-label="评论操作">⋯</summary>
+          <div className="comment-actions">
+            <button onClick={() => setReply(reply === c.id ? '' : c.id)}>回复</button>
+            {!c.parentId && (
+              <button
+                onClick={() =>
+                  a.mutate({
+                    path: `/api/comments/${c.id}/resolve`,
+                    data: { resolved: !c.resolved },
+                  })
+                }
+              >
+                {c.resolved ? '重新打开' : '标记已解决'}
+              </button>
+            )}
             <button
               onClick={() =>
-                a.mutate({ path: `/api/comments/${c.id}/resolve`, data: { resolved: !c.resolved } })
+                a.mutate({
+                  path: `/api/comments/${c.id}/decision`,
+                  data: { decision: !c.decision },
+                })
               }
             >
-              {c.resolved ? '重新打开' : '标记已解决'}
+              {c.decision ? '取消决策' : '标记决策'}
             </button>
-          )}
-          <button
-            onClick={() =>
-              a.mutate({ path: `/api/comments/${c.id}/decision`, data: { decision: !c.decision } })
-            }
-          >
-            {c.decision ? '取消决策' : '标记决策'}
-          </button>
-          {c.decision && !c.supersededBy && (
-            <button
-              onClick={() => {
-                const id = prompt('输入取代此决策的新决策评论 ID');
-                if (id)
-                  a.mutate({ path: `/api/comments/${c.id}/decision`, data: { supersededBy: id } });
-              }}
-            >
-              标记被取代
-            </button>
-          )}
-          {!c.system && !c.retracted && (
-            <>
+            {c.decision && !c.supersededBy && (
               <button
                 onClick={() => {
-                  const value = prompt('编辑评论', c.content);
-                  if (value)
+                  const id = prompt('输入取代此决策的新决策评论 ID');
+                  if (id)
                     a.mutate({
-                      path: `/api/comments/${c.id}`,
-                      method: 'PATCH',
-                      data: { content: value },
+                      path: `/api/comments/${c.id}/decision`,
+                      data: { supersededBy: id },
                     });
                 }}
               >
-                编辑
+                标记被取代
               </button>
-              <button
-                onClick={() => {
-                  if (confirm('确定撤回评论？'))
-                    a.mutate({ path: `/api/comments/${c.id}/retract` });
-                }}
-              >
-                撤回
-              </button>
-            </>
-          )}
-          <CommentVersions id={c.id} />
-        </div>
+            )}
+            {!c.system && !c.retracted && (
+              <>
+                <button
+                  onClick={() => {
+                    const value = prompt('编辑评论', c.content);
+                    if (value)
+                      a.mutate({
+                        path: `/api/comments/${c.id}`,
+                        method: 'PATCH',
+                        data: { content: value },
+                      });
+                  }}
+                >
+                  编辑
+                </button>
+                <button
+                  onClick={() => {
+                    if (confirm('确定撤回评论？'))
+                      a.mutate({ path: `/api/comments/${c.id}/retract` });
+                  }}
+                >
+                  撤回
+                </button>
+              </>
+            )}
+            <CommentVersions id={c.id} />
+          </div>
+        </details>
         {reply === c.id && (
           <div className="reply-form">
             <input
@@ -745,17 +795,15 @@ export function CommentStream({ detail }: { detail: Row }) {
           </button>
         </div>
       </div>
-      {filter === 'all' && all.some((c) => c.system && !c.parentId) && (
+      {filter === 'all' && systemEvents.length > 0 && (
         <details className="system-events">
-          <summary>展开 {all.filter((c) => c.system && !c.parentId).length} 条动态</summary>
-          {all
-            .filter((c) => c.system && !c.parentId)
-            .map((c) => (
-              <div key={c.id}>
-                <SystemEvent event={c} node={detail.node} />
-                {all.filter((reply) => reply.parentId === c.id).map(comment)}
-              </div>
-            ))}
+          <summary>展开 {systemEvents.length} 条动态</summary>
+          {systemEvents.map((c) => (
+            <div key={c.id}>
+              <SystemEvent event={c} node={detail.node} />
+              {all.filter((reply) => reply.parentId === c.id).map(comment)}
+            </div>
+          ))}
         </details>
       )}
       {all

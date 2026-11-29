@@ -87,7 +87,8 @@ export function My() {
           <div className="row" key={t.id}>
             <span>
               {t.data?.name} · 创建于 {date(t.data?.createdAt)} · 最近使用{' '}
-              {date(t.data?.lastUsedAt)} · {t.revoked ? '已吊销' : `有效期至 ${date(t.expiresAt)}`}
+              {date(t.data?.lastUsedAt)} ·{' '}
+              {t.revoked ? '已吊销' : <>有效期至 {date(t.expiresAt)}</>}
             </span>
             {!t.revoked && (
               <button

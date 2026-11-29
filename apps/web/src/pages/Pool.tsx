@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { RelativeTime } from '../components/RelativeTime';
 
 import type { Row } from '../components/shared';
 import {
@@ -6,7 +8,9 @@ import {
   useData,
   useAction,
   Quick,
-  Rows,
+  Status,
+  Name,
+  Badge,
   ErrorBox,
   PageTitle,
   Board,
@@ -21,6 +25,8 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
   const [topic, setTopic] = useState('');
   const [owner, setOwner] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
+  const [sort, setSort] = useState('updatedAt');
+  const [descending, setDescending] = useState(true);
   const a = useAction();
   const isTask = ['零散任务', '全部任务'].includes(tab);
   const kind = isTask ? 'task' : 'requirement';
@@ -29,16 +35,31 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
   );
   const topics = useData('/api/topic');
   const users = useData('/api/users');
-  const items = ((data as Row[]) || []).filter(
-    (n) =>
-      (tab !== '未归类' || !n.topicId) &&
-      (tab !== '待排期' || n.status === '待排期') &&
-      (tab !== '零散任务' || (!n.topicId && !n.requirementId)) &&
-      (!filter || n.status === filter) &&
-      (!priority || n.priority === priority) &&
-      (!topic || (topic === 'none' ? !n.topicId : n.topicId === topic)) &&
-      (!owner || (n.ownerId || n.assigneeId) === owner),
-  );
+  const items = ((data as Row[]) || [])
+    .filter(
+      (n) =>
+        (tab !== '未归类' || !n.topicId) &&
+        (tab !== '待排期' || n.status === '待排期') &&
+        (tab !== '零散任务' || (!n.topicId && !n.requirementId)) &&
+        (!filter || n.status === filter) &&
+        (!priority || n.priority === priority) &&
+        (!topic || (topic === 'none' ? !n.topicId : n.topicId === topic)) &&
+        (!owner ||
+          (owner === 'none'
+            ? !(n.ownerId || n.assigneeId)
+            : (n.ownerId || n.assigneeId) === owner)),
+    )
+    .sort(
+      (a, b) =>
+        String(a[sort] || '').localeCompare(String(b[sort] || ''), 'zh-CN') * (descending ? -1 : 1),
+    );
+  const sortBy = (key: string) => {
+    if (sort === key) setDescending(!descending);
+    else {
+      setSort(key);
+      setDescending(false);
+    }
+  };
   return (
     <>
       <PageTitle title="需求池" subtitle="收集待归类、待排期和随手记录的工作" />
@@ -81,6 +102,7 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
         </select>
         <select value={owner} onChange={(e) => setOwner(e.target.value)}>
           <option value="">全部负责人</option>
+          <option value="none">无负责人</option>
           {((users.data as Row[]) || []).map((u) => (
             <option value={u.id} key={u.id}>
               {u.name}
@@ -128,22 +150,60 @@ export function Pool({ globalTags }: { globalTags: string[] }) {
               </select>
             </div>
           )}
-          {items.map((n) => (
-            <div className="select-row" key={n.id}>
-              <input
-                type="checkbox"
-                aria-label={`选择${n.title}`}
-                checked={selected.includes(n.id)}
-                onChange={(e) =>
-                  setSelected(
-                    e.target.checked ? [...selected, n.id] : selected.filter((x) => x !== n.id),
-                  )
-                }
-              />
-              <Rows items={[n]} />
+          <div className="pool-table" role="table" aria-label="事项列表">
+            <div className="pool-row pool-header" role="row">
+              <span></span>
+              {[
+                ['title', '标题'],
+                ['type', '类型'],
+                ['topicId', 'Topic'],
+                ['ownerId', '负责人'],
+                ['priority', '优先级'],
+                ['status', '状态'],
+                ['planEnd', '预计上线'],
+                ['updatedAt', '更新时间'],
+              ].map(([key, label]) => (
+                <button className="text" key={key} onClick={() => sortBy(key)}>
+                  {label}
+                  {sort === key ? (descending ? ' ↓' : ' ↑') : ''}
+                </button>
+              ))}
             </div>
-          ))}
-          {!items.length && <p className="empty panel">暂无内容</p>}
+            {items.map((n) => (
+              <div className="pool-row" role="row" key={n.id}>
+                <input
+                  type="checkbox"
+                  aria-label={`选择${n.title}`}
+                  checked={selected.includes(n.id)}
+                  onChange={(e) =>
+                    setSelected(
+                      e.target.checked ? [...selected, n.id] : selected.filter((x) => x !== n.id),
+                    )
+                  }
+                />
+                <Link className="row-title" to={`/${n.kind}/${n.id}`}>
+                  {n.title}
+                </Link>
+                <span>{n.type || (n.kind === 'task' ? '任务' : '需求')}</span>
+                <span>
+                  {((topics.data as Row[]) || []).find((t) => t.id === n.topicId)?.title ||
+                    '未归类'}
+                </span>
+                <span>
+                  <Name id={n.ownerId || n.assigneeId} />
+                </span>
+                <span>
+                  <Badge>{n.priority || '—'}</Badge>
+                </span>
+                <Status n={n} />
+                <span>{n.planEnd || '—'}</span>
+                <RelativeTime value={n.updatedAt} />
+              </div>
+            ))}
+          </div>
+          {!items.length && (
+            <p className="empty panel">还没有符合条件的事项，调整筛选或新建一项。</p>
+          )}
         </>
       )}
     </>

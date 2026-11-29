@@ -109,6 +109,7 @@ export function auth(orm: Database, config: { devLogin: boolean; production: boo
       .parse(await c.req.json());
     const user =
       (await orm.client.user.findFirst({ where: { imId: `example:${username}` } })) ??
+      (await orm.client.user.findFirst({ where: { name: username } })) ??
       (await orm.client.user.upsert({
         where: { imId: `dev:${username}` },
         update: {},
