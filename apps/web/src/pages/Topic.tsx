@@ -9,7 +9,7 @@ import { Dialog } from '../components/Dialog.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Page } from '../components/Layout.tsx';
-import { Popover } from '../components/Picker.tsx';
+import { Popover, SelectControl } from '../components/Picker.tsx';
 import { UserPicker } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
@@ -118,7 +118,7 @@ function TopicView({ topic }: { topic: Topic }) {
       <EditTopicDialog topic={topic} open={editing} onClose={() => setEditing(false)} />
       <Dialog open={merging} onClose={() => setMerging(false)} title="合并 Topic" footer={<><Button onClick={() => setMerging(false)}>取消</Button><Button variant="primary" disabled={!targetId || !allRequirements.data || merge.isPending} onClick={() => merge.mutate(targetId, { onSuccess: () => setMerging(false) })}>确认合并</Button></>}>
         <p className="mb-3 text-sm">将移动 {allRequirements.data?.requirements ?? '…'} 个需求及独立任务，来源 Topic 将被归档。</p>
-        <select className="w-full rounded border border-line p-2" value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">选择目标 Topic</option>{topics.data?.filter((t) => t.id !== topic.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+        <SelectControl label="选择目标 Topic" value={targetId} onChange={setTargetId} className="w-full justify-between" options={[{ value: '', label: '选择目标 Topic' }, ...(topics.data ?? []).filter(t => t.id !== topic.id).map(t => ({ value: t.id, label: t.name }))]} />
       </Dialog>
     </Page>
   );

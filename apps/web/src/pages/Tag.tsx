@@ -131,6 +131,7 @@ function TagActions({ tag }: { tag: Tag }) {
                 key={c ?? 'none'}
                 type="button"
                 aria-label={c ?? '无颜色'}
+                title={c ?? '无颜色'}
                 onClick={() => {
                   update.mutate({ color: c });
                   close();

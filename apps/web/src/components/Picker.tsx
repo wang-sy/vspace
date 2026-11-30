@@ -353,4 +353,8 @@ export const fieldButton =
 
 /** 筛选按钮外观。 */
 export const filterButton =
-  'inline-flex h-9 items-center gap-1 rounded-control border border-line bg-white px-3 text-sm text-ink-2 hover:bg-canvas active:bg-line-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex h-8 items-center gap-2 rounded-control border border-line bg-white px-3 text-sm text-ink-2 hover:bg-canvas active:bg-line-2 disabled:cursor-not-allowed disabled:opacity-50';
+
+export function SelectControl({ label, value, options, onChange, className }: { label: string; value: string; options: PickerOption[]; onChange: (value: string) => void; className?: string }) {
+  return <Picker button={<><span className="truncate">{options.find(o => o.value === value)?.label ?? label}</span><span aria-hidden="true">⌄</span></>} buttonTitle={label} buttonClassName={cx(filterButton, className)} options={options} selected={[value]} onPick={onChange} />;
+}

@@ -28,6 +28,7 @@ import {
 import { classifyLink, extractUrls } from '../contracts/links.ts';
 import type { Tx } from '../db.ts';
 import { parseEvent } from './journal.ts';
+import { requirementClosedAt } from './closure.ts';
 import { loadMembers } from './members.ts';
 import { findNodeRefs } from './refs.ts';
 
@@ -96,11 +97,11 @@ export async function toRequirementSummaries(
     }),
     tx.comment.findMany({ where: { nodeType: 'requirement', nodeId: { in: rows.filter((r) => REQUIREMENT_CLOSED.includes(r.status as RequirementStatus)).map((r) => r.id) }, kind: 'system' }, orderBy: { createdAt: 'desc' } }),
   ]);
-  const closedAt = new Map<string, Date>();
-  const statusById = new Map(rows.map((r) => [r.id, r.status]));
+  const closureEvents = new Map<string, typeof statusEvents>();
   for (const entry of statusEvents) {
-    const event = parseEvent(entry.event);
-    if (!closedAt.has(entry.nodeId) && event?.kind === 'changed' && event.changes.some((c) => c.field === 'status' && c.to === statusById.get(entry.nodeId))) closedAt.set(entry.nodeId, entry.createdAt);
+    const entries = closureEvents.get(entry.nodeId) ?? [];
+    entries.push(entry);
+    closureEvents.set(entry.nodeId, entries);
   }
   const counts = new Map<string, { total: number; done: number; open: number }>();
   for (const group of taskGroups) {
@@ -132,7 +133,7 @@ export async function toRequirementSummaries(
     lastActivityAt: iso(r.lastActivityAt),
     actualDoneAt: isoOrNull(r.actualDoneAt),
     actualStartAt: isoOrNull(r.actualStartAt),
-    closedAt: isoOrNull(r.actualDoneAt && r.status === 'done' ? r.actualDoneAt : closedAt.get(r.id) ?? null),
+    closedAt: isoOrNull(requirementClosedAt(r, closureEvents.get(r.id) ?? [])),
   }));
 }
 

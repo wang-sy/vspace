@@ -199,8 +199,9 @@ export function LinkedNodes({ self, links }: { self: { type: string; id: string 
           <button
             type="button"
             aria-label="取消关联"
+            title="取消关联"
             onClick={() => unlink.mutate(l)}
-            className="rounded p-0.5 text-ink-3 opacity-0 group-hover:opacity-100 hover:bg-line-2 hover:text-ink"
+            className="rounded p-0.5 text-ink-3 opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-line-2 hover:text-ink"
           >
             <Icon name="x" size={12} />
           </button>

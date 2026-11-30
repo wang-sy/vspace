@@ -242,6 +242,7 @@ export function TagChip({ tag, onRemove }: { tag: TagRef; onRemove?: () => void 
         <button
           type="button"
           aria-label={`移除标签 ${tag.name}`}
+          title={`移除标签 ${tag.name}`}
           className="text-ink-3 hover:text-ink"
           onClick={(e) => {
             e.stopPropagation();
@@ -437,17 +438,8 @@ export function Checkbox({
   onChange: (v: boolean) => void;
   label: ReactNode;
 }) {
-  return (
-    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[13px] text-ink-2 select-none">
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(e) => onChange(e.target.checked)}
-        className="h-3.5 w-3.5 accent-primary-600"
-      />
-      {label}
-    </label>
-  );
+  return <button type="button" role="switch" aria-checked={checked} onClick={() => onChange(!checked)} className={cx('inline-flex h-8 items-center rounded-full border px-3 text-[13px] transition-colors', checked ? 'border-primary-300 bg-primary-50 text-primary-700' : 'border-line bg-white text-ink-2 hover:bg-canvas')}>{label}</button>;
+
 }
 
 /** 详情页右侧属性栏的一行。 */

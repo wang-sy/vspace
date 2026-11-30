@@ -8,6 +8,7 @@ import { Page, useMyItems } from '../components/Layout.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { BlockedList, IdeaList, RequirementList, TaskList } from '../components/rows.tsx';
 import { Button, EmptyState, ErrorState, Loading, PageHeader, Section, Tabs } from '../components/ui.tsx';
+import { SelectControl } from '../components/Picker.tsx';
 import { TeamOverview } from './overview.tsx';
 
 function greeting() {
@@ -78,7 +79,7 @@ export function MinePage() {
               </div>
             </Section>
           )}
-          <label className="text-sm">我的职责： <select value={duty} onChange={(e) => setDuty(e.target.value)} className="rounded border border-line p-1"><option value="all">全部</option><option value="owner">负责 / 执行</option><option value="reviewer">验收</option><option value="member">关联</option></select></label>
+          <div className="flex items-center gap-2 text-sm">我的职责：<SelectControl label="我的职责" value={duty} onChange={setDuty} options={[{value:'all',label:'全部'},{value:'owner',label:'负责 / 执行'},{value:'reviewer',label:'验收'},{value:'member',label:'关联'}]}/></div>
           <Section title="与我相关的任务" count={tasks.length}>
             <TaskList items={tasks} userId={me.data?.id} empty="没有进行中的任务" />
           </Section>

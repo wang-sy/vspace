@@ -111,7 +111,7 @@ export function RequirementList({
         const closed = REQ_CLOSED.includes(r.status);
         return (
           <div key={r.id}><Row to={`/requirements/${r.id}`}>
-            {selectable && <input aria-label={`选择${r.title}`} type="checkbox" checked={selected.includes(r.id)} onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, r.id] : prev.filter((id) => id !== r.id))} />}
+            {selectable && <input className="h-4 w-4 cursor-pointer appearance-none rounded border border-line bg-white checked:border-primary-600 checked:bg-primary-600 checked:bg-[linear-gradient(135deg,transparent_40%,white_40%,white_52%,transparent_52%)]" aria-label={`选择${r.title}`} type="checkbox" checked={selected.includes(r.id)} onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, r.id] : prev.filter((id) => id !== r.id))} />}
             <StatusPicker compact type="requirement" value={r.status} onChange={(s) => s === 'done' ? finish.finish([r.id], r.taskCounts.open) : change(r.id, s)} />
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <PriorityMark priority={r.priority} />

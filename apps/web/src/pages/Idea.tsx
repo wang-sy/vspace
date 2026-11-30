@@ -192,7 +192,7 @@ function ConvertDialog({ idea, open, onClose }: { idea: IdeaDetail; open: boolea
             <div className="flex items-center gap-2">
               <Input autoFocus={i === 0} value={d.title} onChange={(e) => set(i, { title: e.target.value })} placeholder="需求标题" />
               {drafts.length > 1 && (
-                <button type="button" aria-label="移除" onClick={() => setDrafts((ds) => ds.filter((_, j) => j !== i))} className="rounded p-1.5 text-ink-3 hover:bg-line-2">
+                <button type="button" aria-label="移除" title="移除" onClick={() => setDrafts((ds) => ds.filter((_, j) => j !== i))} className="rounded p-1.5 text-ink-3 hover:bg-line-2">
                   <Icon name="x" size={14} />
                 </button>
               )}

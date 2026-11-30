@@ -154,7 +154,7 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
     return {
       requirements: items,
       total, done, statusCounts,
-      completedRecently: items.filter((r) => r.status === 'done' && (rowById.get(r.id)?.actualDoneAt?.getTime() ?? 0) >= since.getTime()),
+      completedRecently: items.filter((r) => r.status === 'done' && (r.closedAt ? new Date(r.closedAt).getTime() : 0) >= since.getTime()),
       startedRecently: items.filter((r) => (rowById.get(r.id)?.actualStartAt?.getTime() ?? 0) >= since.getTime()),
       overdue: items.filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate < today),
     };
@@ -341,7 +341,7 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
   const matches = (item: (typeof requirements)[number] | (typeof tasks)[number]) => {
     const closed = ['done', 'cancelled'].includes(item.status);
     const start = ('plannedStartDate' in item && item.plannedStartDate) || item.actualStartAt || item.createdAt;
-    const end = (item.status === 'done' && item.actualDoneAt) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
+    const end = (closed && ('closedAt' in item ? item.closedAt : item.status === 'done' ? item.actualDoneAt : null)) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
     return (!input.topicIds?.length || topics.includes(item.topic?.id ?? 'none')) &&
       (!input.memberId || item.members.some((m) => m.user.id === member?.id)) &&
       (!input.mine || item.members.some((m) => m.user.id === ctx.actor.userId)) &&

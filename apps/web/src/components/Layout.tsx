@@ -220,7 +220,7 @@ function Shell({ children }: { children: ReactNode }) {
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
-          <button type="button" aria-label="打开导航" onClick={() => setDrawer(true)} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
+          <button type="button" aria-label="打开导航" title="打开导航" onClick={() => setDrawer(true)} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
             <Icon name="menu" size={20} />
           </button>
           <Link to="/mine" className="flex items-center gap-1.5 text-[15px] font-semibold">
@@ -228,10 +228,10 @@ function Shell({ children }: { children: ReactNode }) {
             VSpace
           </Link>
           <div className="ml-auto flex items-center">
-            <Link to="/search" aria-label="搜索" className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
+            <Link to="/search" aria-label="搜索" title="搜索" className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
               <Icon name="search" size={18} />
             </Link>
-            <button type="button" aria-label="新建" onClick={() => quick('idea')} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-primary-600 hover:bg-line-2">
+            <button type="button" aria-label="新建" title="新建" onClick={() => quick('idea')} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-primary-600 hover:bg-line-2">
               <Icon name="plus" size={20} />
             </button>
           </div>
