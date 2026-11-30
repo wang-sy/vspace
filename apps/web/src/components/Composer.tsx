@@ -75,7 +75,7 @@ export function Composer({
   };
 
   return (
-    <div className="rounded-lg border border-line bg-white focus-within:border-accent-500 focus-within:ring-2 focus-within:ring-accent-100">
+    <div className="rounded-lg border border-line bg-white focus-within:border-primary-500 focus-within:ring-2 focus-within:ring-primary-100">
       <Textarea
         ref={ref}
         autoFocus={autoFocus}
@@ -129,7 +129,7 @@ export function LinkCards({ links }: { links: { url: string; kind: string; label
           href={l.url}
           target="_blank"
           rel="noreferrer"
-          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1 text-[12px] text-ink-2 hover:border-accent-200 hover:text-accent-600"
+          className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-line bg-white px-2 py-1 text-[12px] text-ink-2 hover:border-primary-200 hover:text-primary-600"
         >
           <Icon name={icon(l.kind)} size={14} className="shrink-0" />
           <span className="truncate">{l.label}</span>

@@ -14,7 +14,7 @@ export function nodePath(node: { type: string; id: string }): string {
 
 export function NodeLink({ node, className }: { node: NodeRef; className?: string }) {
   return (
-    <Link to={nodePath(node)} className={cx('font-medium text-ink hover:text-accent-600', className)}>
+    <Link to={nodePath(node)} className={cx('font-medium text-ink hover:text-primary-600', className)}>
       {node.title}
     </Link>
   );

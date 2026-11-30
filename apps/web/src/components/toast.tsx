@@ -37,8 +37,9 @@ export function Toaster() {
       {list.map((t) => (
         <div
           key={t.id}
-          className={`pointer-events-auto rounded-md px-3.5 py-2 text-[13px] shadow-lg ${
-            t.tone === 'error' ? 'bg-red-600 text-white' : 'bg-ink text-white'
+          role={t.tone === 'error' ? 'alert' : 'status'}
+          className={`pointer-events-auto rounded-control border border-line px-4 py-3 text-sm shadow-raised ${
+            t.tone === 'error' ? 'bg-danger-soft text-danger' : 'bg-white text-ink'
           }`}
         >
           {t.text}

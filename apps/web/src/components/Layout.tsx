@@ -37,8 +37,8 @@ function NavItem({
       end={end}
       className={({ isActive }) =>
         cx(
-          'flex h-8 items-center gap-2 rounded-md px-2 text-sm',
-          isActive ? 'bg-accent-50 font-medium text-accent-700' : muted ? 'text-ink-3 hover:bg-line-2' : 'text-ink-2 hover:bg-line-2',
+          'flex h-10 items-center gap-2 rounded-control px-3 text-sm',
+          isActive ? 'bg-primary-50 font-medium text-primary-900' : muted ? 'text-ink-3 hover:bg-line-2' : 'text-ink-2 hover:bg-line-2',
         )
       }
     >
@@ -61,9 +61,9 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
 
   return (
     <div className="flex h-full flex-col bg-canvas">
-      <div className="flex items-center gap-2 px-4 pt-4 pb-3">
-        <img src="/favicon.svg" alt="" className="h-6 w-6" />
-        <span className="text-[15px] font-semibold">VSpace</span>
+      <div className="flex items-center gap-3 px-4 pt-5 pb-4">
+        <img src="/favicon.svg" alt="" className="h-8 w-8" />
+        <span className="text-base font-semibold">VSpace</span>
       </div>
       <div className="space-y-2 px-3">
         <form
@@ -74,7 +74,7 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
           className="relative"
         >
           <Icon name="search" size={14} className="absolute top-1/2 left-2.5 -translate-y-1/2 text-ink-3" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索" className="h-8 bg-white pl-8" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索" className="h-9 bg-white pl-8" />
         </form>
         <Button variant="primary" icon="plus" className="w-full" onClick={() => quick('idea')}>
           新建
@@ -104,7 +104,7 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
             <NavItem key={t.id} to={`/topics/${t.id}`} icon="hash" label={t.name} />
           ))}
           {topics.data?.length === 0 && (
-            <button type="button" onClick={onNewTopic} className="w-full px-2 py-1.5 text-left text-[13px] text-ink-3 hover:text-accent-600">
+            <button type="button" onClick={onNewTopic} className="w-full px-2 py-1.5 text-left text-[13px] text-ink-3 hover:text-primary-600">
               按方向建一个 Topic，把需求归进去
             </button>
           )}
@@ -219,7 +219,7 @@ function Shell({ children }: { children: ReactNode }) {
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
           <button type="button" aria-label="打开导航" onClick={() => setDrawer(true)} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
             <Icon name="menu" size={20} />
           </button>
@@ -231,7 +231,7 @@ function Shell({ children }: { children: ReactNode }) {
             <Link to="/search" aria-label="搜索" className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
               <Icon name="search" size={18} />
             </Link>
-            <button type="button" aria-label="新建" onClick={() => quick('idea')} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-accent-600 hover:bg-line-2">
+            <button type="button" aria-label="新建" onClick={() => quick('idea')} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-primary-600 hover:bg-line-2">
               <Icon name="plus" size={20} />
             </button>
           </div>
@@ -258,5 +258,5 @@ export function AppLayout() {
 
 /** 页面内容容器：统一宽度和边距。 */
 export function Page({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  return <div className={cx('mx-auto w-full px-4 py-5 sm:px-8 sm:py-7', wide ? 'max-w-6xl' : 'max-w-4xl')}>{children}</div>;
+  return <div className={cx('mx-auto w-full px-4 py-5 sm:px-8 sm:py-7', wide ? 'max-w-[1160px]' : 'max-w-4xl')}>{children}</div>;
 }

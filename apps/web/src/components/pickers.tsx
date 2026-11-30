@@ -435,7 +435,7 @@ export function DatePicker({
                 type="date"
                 defaultValue={value ?? ''}
                 onChange={(e) => e.target.value && pick(e.target.value)}
-                className="h-8 w-full rounded-md border border-line px-2 text-sm outline-none focus:border-accent-500"
+                className="h-8 w-full rounded-md border border-line px-2 text-sm outline-none focus:border-primary-500"
               />
             </div>
             {value && (

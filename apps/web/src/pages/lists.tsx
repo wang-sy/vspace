@@ -38,11 +38,11 @@ function MultiFilter({
       multiple
       button={
         <>
-          <span className={cx(value.length > 0 && 'text-accent-700')}>{text}</span>
+          <span className={cx(value.length > 0 && 'text-primary-700')}>{text}</span>
           <Icon name="chevronDown" size={12} className="text-ink-3" />
         </>
       }
-      buttonClassName={cx(filterButton, value.length > 0 && 'border-accent-200 bg-accent-50')}
+      buttonClassName={cx(filterButton, value.length > 0 && 'border-primary-200 bg-primary-50')}
       options={options}
       selected={value}
       onPick={(v) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])}

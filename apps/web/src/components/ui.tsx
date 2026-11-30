@@ -6,6 +6,7 @@ import type { NodeType, Priority, TagRef, UserRef } from '@vspace/core/contracts
 import { PRIORITY_LABELS, statusLabel } from '@vspace/core/contracts';
 import { Icon, type IconName } from './Icon.tsx';
 import { fullTime, relativeTime } from '../lib/time.ts';
+import { ApiError } from '../lib/api.ts';
 
 export function cx(...parts: (string | false | null | undefined)[]) {
   return parts.filter(Boolean).join(' ');
@@ -26,12 +27,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md font-medium whitespace-nowrap transition-colors disabled:opacity-50',
-        size === 'sm' ? 'h-7 px-2.5 text-[13px]' : 'h-8 px-3 text-sm',
-        variant === 'primary' && 'bg-accent-600 text-white hover:bg-accent-700',
-        variant === 'secondary' && 'border border-line bg-white text-ink hover:bg-canvas',
-        variant === 'ghost' && 'text-ink-2 hover:bg-line-2 hover:text-ink',
-        variant === 'danger' && 'border border-red-200 bg-white text-red-600 hover:bg-red-50',
+        'inline-flex shrink-0 items-center justify-center gap-1.5 rounded-control font-medium whitespace-nowrap transition-colors disabled:pointer-events-none disabled:opacity-50',
+        size === 'sm' ? 'h-9 px-3.5 text-sm' : 'h-11 px-[18px] text-sm',
+        variant === 'primary' && 'bg-primary-600 text-white hover:bg-primary-700 active:bg-primary-800',
+        variant === 'secondary' && 'border border-line bg-white text-ink hover:bg-canvas active:bg-line-2',
+        variant === 'ghost' && 'text-ink-2 hover:bg-line-2 hover:text-ink active:bg-primary-100',
+        variant === 'danger' && 'border border-red-200 bg-white text-danger hover:bg-danger-soft active:bg-red-100',
         className,
       )}
       {...rest}
@@ -54,7 +55,7 @@ export function IconButton({
       aria-label={label}
       title={label}
       className={cx(
-        'inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-3 hover:bg-line-2 hover:text-ink',
+        'inline-flex h-9 w-9 items-center justify-center rounded-control text-ink-3 hover:bg-line-2 hover:text-ink',
         className,
       )}
       {...rest}
@@ -72,7 +73,7 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
     <input
       ref={ref}
       className={cx(
-        'h-8 w-full rounded-md border border-line bg-white px-2.5 text-sm outline-none placeholder:text-ink-3 focus:border-accent-500 focus:ring-2 focus:ring-accent-100',
+        'h-11 w-full rounded-control border border-line bg-white px-3 text-sm outline-none placeholder:text-ink-3 hover:border-primary-300 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger',
         className,
       )}
       {...rest}
@@ -86,7 +87,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
       <textarea
         ref={ref}
         className={cx(
-          'w-full rounded-md border border-line bg-white px-2.5 py-2 text-sm leading-relaxed outline-none placeholder:text-ink-3 focus:border-accent-500 focus:ring-2 focus:ring-accent-100',
+          'w-full rounded-control border border-line bg-white px-3 py-3 text-sm leading-relaxed outline-none placeholder:text-ink-3 hover:border-primary-300 focus:border-primary-500 focus:ring-2 focus:ring-primary-100 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-danger',
           className,
         )}
         {...rest}
@@ -95,7 +96,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
   },
 );
 
-const AVATAR_COLORS = ['#3b7a63', '#5b6fb3', '#b0723a', '#8a5aa8', '#3d8aa3', '#a65959', '#6b7d3a'];
+const AVATAR_COLORS = ['#5841a8', '#5b6fb3', '#98602f', '#8a5aa8', '#365d9e', '#a65959', '#645b8f'];
 
 export function Avatar({ user, size = 20 }: { user: UserRef | null; size?: number }) {
   if (!user) {
@@ -143,15 +144,16 @@ export function UserChip({ user, empty = '未指定' }: { user: UserRef | null; 
   );
 }
 
-type Tone = 'gray' | 'blue' | 'amber' | 'green' | 'red' | 'violet' | 'muted';
+type Tone = 'gray' | 'blue' | 'amber' | 'green' | 'red' | 'violet' | 'rolling' | 'muted';
 
 const TONE_DOT: Record<Tone, string> = {
   gray: 'bg-ink-3',
-  blue: 'bg-sky-500',
-  amber: 'bg-amber-500',
-  green: 'bg-accent-500',
+  blue: 'bg-info',
+  amber: 'bg-warning',
+  green: 'bg-success',
   red: 'bg-red-500',
-  violet: 'bg-violet-500',
+  violet: 'bg-primary-600',
+  rolling: 'bg-[#6d4ac8]',
   muted: 'bg-line',
 };
 
@@ -165,13 +167,13 @@ const STATUS_TONES: Record<string, Tone> = {
   // 需求
   backlog: 'gray',
   planned: 'gray',
-  in_progress: 'blue',
+  in_progress: 'violet',
   reviewing: 'amber',
-  ready: 'violet',
-  rolling_out: 'violet',
+  ready: 'blue',
+  rolling_out: 'rolling',
   done: 'green',
-  paused: 'muted',
-  cancelled: 'muted',
+  paused: 'amber',
+  cancelled: 'gray',
   // 任务
   todo: 'gray',
   to_review: 'amber',
@@ -207,9 +209,10 @@ export function PriorityMark({ priority, showLow = false }: { priority: Priority
       title={PRIORITY_LABELS[priority]}
       className={cx(
         'inline-flex h-[18px] shrink-0 items-center rounded px-1 text-[11px] leading-none font-semibold',
-        priority === 'P0' && 'bg-red-50 text-red-600',
-        priority === 'P1' && 'bg-amber-50 text-amber-700',
-        (priority === 'P2' || priority === 'P3') && 'bg-line-2 text-ink-3',
+        priority === 'P0' && 'bg-danger-soft text-[#a82332]',
+        priority === 'P1' && 'bg-warning-soft text-[#7c4900]',
+        priority === 'P2' && 'bg-info-soft text-[#174a82]',
+        priority === 'P3' && 'bg-line-2 text-ink-2',
       )}
     >
       {priority}
@@ -232,7 +235,7 @@ export function TagChip({ tag, onRemove }: { tag: TagRef; onRemove?: () => void 
   return (
     <span className="inline-flex h-[20px] max-w-full items-center gap-1 rounded bg-line-2 pr-1 pl-1.5 text-[12px] text-ink-2">
       <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: tag.color ?? '#9aa3ad' }} />
-      <Link to={`/tags/${tag.id}`} className="truncate hover:text-accent-600" onClick={(e) => e.stopPropagation()}>
+      <Link to={`/tags/${tag.id}`} className="truncate hover:text-primary-600" onClick={(e) => e.stopPropagation()}>
         {tag.name}
       </Link>
       {onRemove && (
@@ -276,7 +279,7 @@ export function EmptyState({
   return (
     <div className={cx('flex flex-col items-center text-center', compact ? 'py-6' : 'py-14')}>
       {!compact && (
-        <span className="mb-3 inline-flex h-10 w-10 items-center justify-center rounded-full bg-line-2 text-ink-3">
+        <span className="mb-3 inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-primary-50 text-primary-700">
           <Icon name={icon} size={20} />
         </span>
       )}
@@ -288,7 +291,7 @@ export function EmptyState({
 }
 
 export function Loading({ label = '加载中…' }: { label?: string }) {
-  return <div className="py-14 text-center text-[13px] text-ink-3">{label}</div>;
+  return <div role="status" className="flex flex-col items-center gap-3 py-14 text-sm text-ink-3"><span aria-hidden="true" className="h-2 w-32 animate-pulse rounded-full bg-line-2" />{label}</div>;
 }
 
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
@@ -296,7 +299,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   return (
     <EmptyState
       icon="alert"
-      title="没能加载出来"
+      title={error instanceof ApiError && error.status === 403 ? '没有访问权限' : '没能加载出来'}
       hint={message}
       action={onRetry && <Button onClick={onRetry}>重试</Button>}
     />
@@ -319,7 +322,7 @@ export function Section({
   return (
     <section className={cx('mb-8', className)}>
       <div className="mb-2 flex min-h-7 items-center gap-2">
-        <h2 className="text-[13px] font-semibold text-ink-2">{title}</h2>
+        <h2 className="text-base font-semibold text-ink">{title}</h2>
         {count !== undefined && <span className="text-[12px] text-ink-3">{count}</span>}
         <div className="ml-auto flex items-center gap-1">{action}</div>
       </div>
@@ -343,7 +346,7 @@ export function PageHeader({
     <header className="mb-5">
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-xl leading-snug font-semibold break-words">{title}</h1>
+          <h1 className="text-[22px] leading-[30px] font-semibold break-words">{title}</h1>
           {meta && <div className="mt-1 text-[13px] text-ink-3">{meta}</div>}
         </div>
         {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
@@ -363,16 +366,27 @@ export function Tabs<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
+    <div role="tablist" className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
       {tabs.map((tab) => (
         <button
           key={tab.value}
           type="button"
+          role="tab"
+          aria-selected={value === tab.value}
+          tabIndex={value === tab.value ? 0 : -1}
+          onKeyDown={(e) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+            e.preventDefault();
+            const index = tabs.findIndex((item) => item.value === value);
+            const next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+            onChange(tabs[next]!.value);
+            (e.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next])?.focus();
+          }}
           onClick={() => onChange(tab.value)}
           className={cx(
-            '-mb-px flex shrink-0 items-center gap-1.5 border-b-2 px-2.5 pt-1 pb-2 text-sm whitespace-nowrap',
+            '-mb-px flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm whitespace-nowrap',
             value === tab.value
-              ? 'border-accent-600 font-medium text-ink'
+              ? 'border-primary-600 font-medium text-primary-700'
               : 'border-transparent text-ink-3 hover:text-ink-2',
           )}
         >
@@ -394,7 +408,7 @@ export function Segmented<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div className="inline-flex rounded-md border border-line bg-canvas p-0.5">
+    <div className="inline-flex rounded-control bg-line-2 p-1">
       {options.map((o) => (
         <button
           key={o.value}
@@ -402,7 +416,7 @@ export function Segmented<T extends string>({
           title={o.label}
           onClick={() => onChange(o.value)}
           className={cx(
-            'inline-flex h-6 items-center gap-1 rounded px-2 text-[13px]',
+            'inline-flex h-8 items-center gap-1 rounded-lg px-3 text-sm',
             value === o.value ? 'bg-white text-ink shadow-sm' : 'text-ink-3 hover:text-ink-2',
           )}
         >
@@ -429,7 +443,7 @@ export function Checkbox({
         type="checkbox"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
-        className="h-3.5 w-3.5 accent-[#1f6f54]"
+        className="h-3.5 w-3.5 accent-primary-600"
       />
       {label}
     </label>

@@ -13,7 +13,7 @@ import { Picker, Popover } from '../components/Picker.tsx';
 import { IdeaList, RequirementList, TaskList } from '../components/rows.tsx';
 import { Button, Checkbox, cx, EmptyState, ErrorState, Input, Loading, PageHeader, Section } from '../components/ui.tsx';
 
-const COLORS = [null, '#1f8a5f', '#2f80c2', '#7c5cc4', '#e07b39', '#d64545', '#c99a06', '#6b7280'] as const;
+const COLORS = [null, '#574cde', '#2f80c2', '#7c5cc4', '#e07b39', '#d64545', '#c99a06', '#6b7280'] as const;
 const dot = (color: string | null) => ({ background: color ?? '#9aa3ad' });
 
 function describeTagEvent(e: TagEventView): string {

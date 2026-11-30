@@ -1,24 +1,54 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans:
-    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Segoe UI',
-    Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-
-  --color-accent-50: #eef6f2;
-  --color-accent-100: #d7ebe2;
-  --color-accent-200: #b0d6c5;
-  --color-accent-500: #2f8a69;
-  --color-accent-600: #1f6f54;
-  --color-accent-700: #185a44;
-
-  --color-ink: #1d2129;
-  --color-ink-2: #4e5969;
-  --color-ink-3: #86909c;
-  --color-line: #e5e6eb;
-  --color-line-2: #f0f1f4;
-  --color-canvas: #f7f8fa;
+  --font-sans: 'Outfit', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Segoe UI', sans-serif;
+  --font-mono: 'Ubuntu Sans Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --color-primary-50: #f3f2ff;
+  --color-primary-100: #e9e7ff;
+  --color-primary-200: #d5d1ff;
+  --color-primary-300: #b8b0ff;
+  --color-primary-400: #958aff;
+  --color-primary-500: #766bf6;
+  --color-primary-600: #5f54ed;
+  --color-primary-700: #574cde;
+  --color-primary-800: #4e43cf;
+  --color-primary-900: #392f9c;
+  --color-primary-950: #211b60;
+  --color-ink: #211f2c;
+  --color-ink-2: #514e60;
+  --color-ink-3: #706d7d;
+  --color-line: #e5e3eb;
+  --color-line-2: #f0eff4;
+  --color-canvas: #f8f7fb;
+  --color-surface: #ffffff;
+  --color-success: #16794f;
+  --color-success-soft: #e9f7ef;
+  --color-warning: #9a5b00;
+  --color-warning-soft: #fff4dd;
+  --color-danger: #bd303c;
+  --color-danger-soft: #fff0f1;
+  --color-info: #2563a8;
+  --color-info-soft: #edf5ff;
+  --radius-control: 12px;
+  --radius-card: 16px;
+  --radius-dialog: 20px;
+  --shadow-card: 0 1px 3px rgb(25 20 55 / 6%);
+  --shadow-raised: 0 12px 32px rgb(25 20 55 / 16%);
+}
+:root {
+  --focus-color: #a78bfa;
+  --focus-shadow: 0 0 0 3px rgb(167 139 250 / 40%);
+  --motion-fast: 150ms;
+  --motion-standard: 200ms;
+  --ease-standard: cubic-bezier(.2, 0, 0, 1);
+}
+:is(button, a, input, textarea, select, summary):focus-visible {
+  outline: 3px solid rgb(167 139 250 / 70%);
+  outline-offset: 2px;
+}
+:where(input, select, textarea) { accent-color: var(--color-primary-600); }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
 
 html,
@@ -44,7 +74,7 @@ button:disabled {
 }
 
 ::selection {
-  background: var(--color-accent-100);
+  background: var(--color-primary-100);
 }
 
 .prose-lite p {
@@ -97,7 +127,7 @@ button:disabled {
   padding: 0;
 }
 .prose-lite a {
-  color: var(--color-accent-600);
+  color: var(--color-primary-600);
 }
 .prose-lite a:hover {
   text-decoration: underline;
@@ -115,7 +145,7 @@ button:disabled {
 @keyframes flash {
   0%,
   30% {
-    background: var(--color-accent-50);
+    background: var(--color-primary-50);
   }
   100% {
     background: transparent;

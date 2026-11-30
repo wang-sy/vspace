@@ -8,7 +8,7 @@ import { Button, Input } from '../components/ui.tsx';
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="flex min-h-full items-center justify-center bg-canvas px-4 py-10">
-      <div className="w-full max-w-sm rounded-xl border border-line bg-white p-7 shadow-sm">
+      <div className="w-full max-w-sm rounded-dialog border border-line bg-white p-8 shadow-card">
         <div className="mb-5 flex items-center gap-2">
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           <span className="text-base font-semibold">VSpace</span>
@@ -56,7 +56,7 @@ export function LoginPage() {
       {error && <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>}
       <Button
         variant="primary"
-        className="h-10 w-full"
+        className="h-11 w-full"
         disabled={options.data ? !options.data.feishu : true}
         onClick={() => window.location.assign(`/auth/feishu?next=${encodeURIComponent(safeNext)}`)}
       >

@@ -150,7 +150,7 @@ function CommentItem({
                 在{NODE_TYPE_LABELS[comment.node.type]} <NodeLink node={comment.node} className="font-normal text-ink-2" />
               </span>
             )}
-            {comment.hasNewReplies && <span className="text-[12px] font-medium text-accent-600">有新回复</span>}
+            {comment.hasNewReplies && <span className="text-[12px] font-medium text-primary-600">有新回复</span>}
           </div>
           {comment.retracted ? (
             <div className="mt-1 text-[13px] text-ink-3">此评论已撤回</div>
@@ -195,7 +195,7 @@ function CommentItem({
                 <button
                   type="button"
                   onClick={() => setShowReplies(!showReplies)}
-                  className="mb-1 inline-flex items-center gap-1 text-[12px] text-accent-600"
+                  className="mb-1 inline-flex items-center gap-1 text-[12px] text-primary-600"
                 >
                   <Icon name="check" size={12} />
                   已解决 · {showReplies ? '收起' : `展开 ${comment.replies.length} 条回复`}

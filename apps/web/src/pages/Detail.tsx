@@ -65,7 +65,7 @@ export function EditableTitle({ value, onSave }: { value: string; onSave: (v: st
           (e.target as HTMLTextAreaElement).blur();
         }
       }}
-      className="-mx-1.5 w-[calc(100%+12px)] resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xl leading-snug font-semibold outline-none hover:border-line focus:border-accent-500"
+      className="-mx-1.5 w-[calc(100%+12px)] resize-none overflow-hidden rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-xl leading-snug font-semibold outline-none hover:border-line focus:border-primary-500"
     />
   );
 }
@@ -117,7 +117,7 @@ export function TextBlock({
           <Markdown text={value} />
         </div>
       ) : (
-        <button type="button" onClick={() => setEditing(true)} className="w-full rounded-md border border-dashed border-line px-3 py-3 text-left text-sm text-ink-3 hover:border-accent-500 hover:text-accent-600">
+        <button type="button" onClick={() => setEditing(true)} className="w-full rounded-md border border-dashed border-line px-3 py-3 text-left text-sm text-ink-3 hover:border-primary-500 hover:text-primary-600">
           {emptyText}
         </button>
       )}

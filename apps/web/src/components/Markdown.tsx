@@ -28,7 +28,7 @@ function inline(text: string, keyBase: string): ReactNode[] {
           {m[5]}
         </a>,
       );
-    else if (m[6]) out.push(<span key={key} className="font-medium text-accent-600">{m[6]}</span>);
+    else if (m[6]) out.push(<span key={key} className="font-medium text-primary-600">{m[6]}</span>);
     last = idx + m[0].length;
   }
   if (last < text.length) out.push(text.slice(last));

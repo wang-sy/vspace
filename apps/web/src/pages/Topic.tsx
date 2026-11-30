@@ -96,7 +96,7 @@ function TopicView({ topic }: { topic: Topic }) {
       >
         {topic.description && <p className="mt-2 max-w-3xl text-sm whitespace-pre-wrap text-ink-2">{topic.description}</p>}
       </PageHeader>
-      {topic.mergedInto && <p className="rounded bg-amber-50 p-3 text-sm">已合并到 <Link className="text-accent-600 underline" to={`/topics/${topic.mergedInto.id}`}>{topic.mergedInto.name}</Link></p>}
+      {topic.mergedInto && <p className="rounded bg-amber-50 p-3 text-sm">已合并到 <Link className="text-primary-600 underline" to={`/topics/${topic.mergedInto.id}`}>{topic.mergedInto.name}</Link></p>}
       <div>
         <Tabs
           value={tab}

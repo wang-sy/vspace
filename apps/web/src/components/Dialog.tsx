@@ -1,6 +1,6 @@
 // 对话框，以及\"填写原因\"这类一次性输入。
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Textarea } from './ui.tsx';
 import { IconButton } from './ui.tsx';
@@ -20,6 +20,15 @@ export function Dialog({
   footer?: ReactNode;
   width?: number;
 }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.contains(document.activeElement)) (dialog.querySelector<HTMLElement>('[autofocus], button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href]') ?? dialog).focus();
+    return () => { previous?.focus(); };
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -31,24 +40,36 @@ export function Dialog({
   if (!open) return null;
   return createPortal(
     <div
-      className="fixed inset-0 z-40 flex items-end justify-center bg-black/30 sm:items-start sm:pt-[12vh]"
+      className="fixed inset-0 z-40 flex items-end justify-center bg-black/40 sm:items-start sm:pt-[12vh]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[88vh] w-full flex-col rounded-t-xl bg-white shadow-2xl sm:rounded-xl"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab') return;
+          const controls = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])')).filter((el) => el.getClientRects().length > 0);
+          if (!controls.length) { e.preventDefault(); return; }
+          const first = controls[0]!;
+          const last = controls[controls.length - 1]!;
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }}
+        className="flex max-h-[88vh] w-full flex-col rounded-t-dialog bg-white shadow-raised sm:rounded-dialog"
         style={{ maxWidth: width }}
       >
-        <div className="flex items-center gap-2 px-5 pt-4 pb-2">
-          <h2 className="flex-1 text-base font-semibold">{title}</h2>
+        <div className="flex items-center gap-2 px-6 pt-6 pb-3">
+          <h2 id={titleId} className="flex-1 text-lg font-semibold">{title}</h2>
           <IconButton icon="x" label="关闭" onClick={onClose} />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">{children}</div>
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-line-2 px-5 py-3 pb-[max(12px,env(safe-area-inset-bottom))]">
+          <div className="flex justify-end gap-2 border-t border-line-2 px-6 py-4 pb-[max(12px,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}

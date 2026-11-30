@@ -103,6 +103,7 @@ export function Popover({
         ref={anchor}
         type="button"
         title={buttonTitle}
+        aria-expanded={open}
         disabled={disabled}
         onClick={(e) => {
           e.stopPropagation();
@@ -279,7 +280,7 @@ export function PickerPanel({
             );
           if (row.kind === 'create')
             return (
-              <button key="__create" data-index={i} type="button" className={cx(base, 'text-accent-600')} onMouseEnter={() => setActive(i)} onClick={() => choose(row)}>
+              <button key="__create" data-index={i} type="button" className={cx(base, 'text-primary-600')} onMouseEnter={() => setActive(i)} onClick={() => choose(row)}>
                 <Icon name="plus" size={14} className="w-4" />
                 <span className="truncate">{createLabel(query.trim())}</span>
               </button>
@@ -294,7 +295,7 @@ export function PickerPanel({
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(row)}
             >
-              <span className="flex w-4 shrink-0 justify-center text-accent-600">
+              <span className="flex w-4 shrink-0 justify-center text-primary-600">
                 {isSelected && <Icon name="check" size={14} />}
               </span>
               {row.option.icon}
@@ -352,4 +353,4 @@ export const fieldButton =
 
 /** 筛选按钮外观。 */
 export const filterButton =
-  'inline-flex h-7 items-center gap-1 rounded-md border border-line bg-white px-2.5 text-[13px] text-ink-2 hover:bg-canvas';
+  'inline-flex h-9 items-center gap-1 rounded-control border border-line bg-white px-3 text-sm text-ink-2 hover:bg-canvas active:bg-line-2 disabled:cursor-not-allowed disabled:opacity-50';

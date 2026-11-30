@@ -93,7 +93,7 @@ export function NotFoundPage() {
         title="页面不存在"
         hint="链接可能已失效。"
         action={
-          <Link to="/mine" className="text-sm text-accent-600 hover:underline">
+          <Link to="/mine" className="text-sm text-primary-600 hover:underline">
             回到和我相关
           </Link>
         }

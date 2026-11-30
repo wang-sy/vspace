@@ -30,7 +30,7 @@ function Row({ to, children, className }: { to: string; children: ReactNode; cla
         if (e.key === 'Enter' && e.target === e.currentTarget) navigate(to);
       }}
       className={cx(
-        'group flex min-h-10 cursor-pointer items-center gap-2.5 border-b border-line-2 px-2 py-1.5 last:border-b-0 hover:bg-canvas focus:bg-canvas focus:outline-none',
+        'group flex min-h-12 cursor-pointer items-center gap-2.5 border-b border-line-2 px-4 py-2.5 last:border-b-0 hover:bg-canvas focus:bg-canvas focus-visible:outline-2 focus-visible:outline-primary-400',
         className,
       )}
     >
@@ -106,7 +106,7 @@ export function RequirementList({
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无需求" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
-      {selectable && selected.length > 0 && <button className="m-2 text-sm text-accent-600" onClick={() => { const chosen = items.filter((r) => selected.includes(r.id)); finish.finish(chosen.map((r) => r.id), chosen.reduce((n, r) => n + r.taskCounts.open, 0)); }}>批量完成</button>}
+      {selectable && selected.length > 0 && <button className="m-2 text-sm text-primary-600" onClick={() => { const chosen = items.filter((r) => selected.includes(r.id)); finish.finish(chosen.map((r) => r.id), chosen.reduce((n, r) => n + r.taskCounts.open, 0)); }}>批量完成</button>}
       {items.map((r) => {
         const closed = REQ_CLOSED.includes(r.status);
         return (
@@ -126,11 +126,6 @@ export function RequirementList({
                 ))}
               </span>
             </div>
-            {r.taskCounts.total > 0 && (
-              <span className="hidden shrink-0 text-[12px] text-ink-3 sm:inline" title="已完成 / 全部任务">
-                {r.taskCounts.done}/{r.taskCounts.total}
-              </span>
-            )}
             {showTopic && r.topic && (
               <Link
                 to={`/topics/${r.topic.id}`}
@@ -142,8 +137,8 @@ export function RequirementList({
             <Due date={r.dueDate} closed={closed} />
             <MyDuties members={r.members} userId={userId} type="requirement" />
             <MemberAvatars members={r.members} />
-            {!closed && <button className="text-xs text-accent-600" onClick={() => finish.finish([r.id], r.taskCounts.open)}>完成</button>}
-            <button className="text-xs text-ink-3" onClick={() => setExpanded((prev) => prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id])}>{expanded.includes(r.id) ? '▾' : '▸'} 任务 {r.taskCounts.done}/{r.taskCounts.total}</button>
+            {!closed && <button className="text-xs text-primary-600" onClick={() => finish.finish([r.id], r.taskCounts.open)}>完成</button>}
+            <button aria-expanded={expanded.includes(r.id)} className="shrink-0 text-xs text-ink-3" onClick={() => setExpanded((prev) => prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id])}>{expanded.includes(r.id) ? '▾' : '▸'} 任务 {r.taskCounts.done}/{r.taskCounts.total}</button>
           </Row>{expanded.includes(r.id) && <RequirementTasks id={r.id} closed={closed}/>}</div>
         );
       })}

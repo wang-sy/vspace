@@ -78,7 +78,7 @@ function TaskView({ t }: { t: TaskDetail }) {
     <>
       {t.blocked && <BlockedBanner reason={t.blockedReason} at={t.blockedAt} onClear={() => save({ blocked: false })} />}
       {t.status === 'to_review' && t.reviewers.length > 0 && (
-        <div className="mb-4 rounded-lg border border-accent-100 bg-accent-50 px-3 py-2.5 text-sm text-accent-700">
+        <div className="mb-4 rounded-lg border border-primary-100 bg-primary-50 px-3 py-2.5 text-sm text-primary-700">
           等待 {t.reviewers.map((u) => u.name).join('、')} 验收
         </div>
       )}

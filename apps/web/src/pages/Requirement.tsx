@@ -104,7 +104,7 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const main = (
     <>
-      {!dismissFinish && !['done', 'cancelled'].includes(r.status) && r.tasks.length > 0 && openTasks === 0 && <div className="mb-4 rounded bg-amber-50 p-3 text-sm">任务已全部完成，是否完成该需求？ <button className="text-accent-600" onClick={() => finishControl.finish([r.id], 0)}>完成</button> <button onClick={() => setDismissFinish(true)}>还没完</button></div>}
+      {!dismissFinish && !['done', 'cancelled'].includes(r.status) && r.tasks.length > 0 && openTasks === 0 && <div className="mb-4 rounded bg-amber-50 p-3 text-sm">任务已全部完成，是否完成该需求？ <button className="text-primary-600" onClick={() => finishControl.finish([r.id], 0)}>完成</button> <button onClick={() => setDismissFinish(true)}>还没完</button></div>}
       {r.blocked && <BlockedBanner reason={r.blockedReason} at={r.blockedAt} onClear={() => save({ blocked: false })} />}
       {r.openTasksAfterShipping > 0 && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
