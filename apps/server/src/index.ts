@@ -25,7 +25,7 @@ const im: ImAdapter = config.feishu ? new FeishuAdapter(config.feishu) : new Noo
 const app = createApp({ db, config, im });
 const stopWorker = startWorker({ db, im, publicUrl: config.publicUrl, enabled: config.notificationsEnabled });
 
-const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
+const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(`VSpace 已启动：${config.publicUrl}（端口 ${info.port}）`);
   if (!config.feishu) console.log('未配置飞书应用：飞书登录与通知不可用。');
   if (config.devLogin) console.log('开发登录已开启（AUTH_DEV_LOGIN）。');

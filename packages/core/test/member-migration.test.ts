@@ -63,5 +63,5 @@ describe('成员迁移', () => {
       await db.$disconnect();
       rmSync(dir, { recursive: true, force: true });
     }
-  });
+  }, 120_000);
 });

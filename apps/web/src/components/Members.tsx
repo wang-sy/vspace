@@ -71,8 +71,22 @@ export function Members({ type, value, onChange, create = false }: { type: Kind;
     </>}
   </div>;
 }
-export function MemberAvatars({ members }: { members: MemberRef[] }) {
-  const owners = members.filter((m) => m.duty === 'owner');
-  return <span className="flex shrink-0 items-center -space-x-1">{owners.slice(0, 3).map((m) => <span key={m.user.id} title={`${m.user.name}${m.role ? ` · ${m.role}` : ''}`}><Avatar user={m.user} size={22} /></span>)}{owners.length > 3 && <span title={owners.slice(3).map((m) => `${m.user.name}${m.role ? ` · ${m.role}` : ''}`).join('、')} className="relative flex h-[22px] min-w-[22px] items-center justify-center rounded-full border border-white bg-canvas px-1 text-[10px] text-ink-3">+{owners.length - 3}</span>}</span>;
+export function MemberAvatars({ members, includeParticipants = false }: { members: MemberRef[]; includeParticipants?: boolean }) {
+  const people = includeParticipants ? members : members.filter((m) => m.duty === 'owner');
+  const label = (m: MemberRef) => m.role ? `${m.user.name} · ${m.role}` : m.user.name;
+  return (
+    <span className="inline-flex shrink-0 items-center -space-x-1">
+      {people.slice(0, 3).map((m) => (
+        <span key={m.user.id} title={label(m)} className="inline-flex rounded-full ring-1 ring-white">
+          <Avatar user={m.user} size={22} />
+        </span>
+      ))}
+      {people.length > 3 && (
+        <span title={people.slice(3).map(label).join('、')} className="relative flex h-[22px] min-w-[22px] items-center justify-center rounded-full border border-white bg-canvas px-1 text-[10px] text-ink-3">
+          +{people.length - 3}
+        </span>
+      )}
+    </span>
+  );
 }
 export const memberPayload = (members: MemberRef[]) => members.map((m) => ({ user: m.user.id, duty: m.duty, role: m.role?.trim() || null }));

@@ -83,7 +83,7 @@ export async function changeMember(ctx: Ctx, input: {
     const diff = JSON.stringify(rows.map(label)) === JSON.stringify(after.map(label)) ? null : { from: rows.map(label), to: after.map(label) };
     if (diff) {
       await recordEvent(tx, ctx.actor, input.node, { kind: 'changed', changes: [{ field: 'members', ...diff }] });
-      await touch(tx, type, id);
+      await touch(tx, type, id, undefined, ctx.actor);
     }
   });
 }

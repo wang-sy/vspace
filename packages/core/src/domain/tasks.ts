@@ -82,7 +82,8 @@ export async function listTasks(ctx: Ctx, input: ListTasksInput = {}): Promise<T
   }
   const rows = await db.task.findMany({
     where: { AND: and },
-    orderBy: [{ lastActivityAt: 'desc' }],
+    orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
+    skip: input.offset ?? 0,
     take: input.limit ?? 200,
   });
   return toTaskSummaries(db, rows);
@@ -152,7 +153,7 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
       await replaceTags(tx, 'task', task.id, await resolveTagsForWrite(tx, ctx.actor, input.tags));
     }
     await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, { kind: 'created' });
-    await touch(tx, 'task', task.id, now);
+    await touch(tx, 'task', task.id, now, ctx.actor);
     if (requirement && status !== 'todo') await advanceRequirement(tx, ctx.actor, task, 'todo');
     return task.id;
   });
@@ -234,7 +235,7 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
       changes: changes.changes,
       ...(input.reason ? { reason: input.reason } : {}),
     });
-    await touch(tx, 'task', current.id, now);
+    await touch(tx, 'task', current.id, now, ctx.actor);
     if (statusChanged && updated.requirementId) {
       await advanceRequirement(tx, ctx.actor, updated, current.status);
       if (!TASK_CLOSED.includes(current.status as typeof TASK_CLOSED[number]) && TASK_CLOSED.includes(updated.status as typeof TASK_CLOSED[number])) {

@@ -65,6 +65,8 @@ export async function processOutbox(options: WorkerOptions): Promise<number> {
 
 /** 启动后台轮询；返回停止函数。 */
 export function startWorker(options: WorkerOptions, intervalMs = 2000): () => void {
+  // 关闭通知时不消费现有队列，重新启用后仍可按正常规则处理。
+  if (!options.enabled) return () => {};
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   const tick = async () => {

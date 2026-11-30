@@ -8,9 +8,9 @@ import type {
   NodeRefInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
-import type { Ctx } from './context.ts';
+import { isRestrictedClient, storedClientName, type Ctx } from './context.ts';
 import { forbidden, invalid, notFound } from './errors.ts';
-import { touch } from './journal.ts';
+import { isImportActor, touch } from './journal.ts';
 import { getNodeRef, resolveUser } from './refs.ts';
 import { iso, toComments } from './views.ts';
 
@@ -54,7 +54,7 @@ export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comm
         kind: 'user',
         authorId: ctx.actor.userId,
         via: ctx.actor.via,
-        clientName: ctx.actor.clientName,
+        clientName: storedClientName(ctx.actor),
         body: input.body,
         links: JSON.stringify(input.links ?? []),
         createdAt: now,
@@ -66,8 +66,8 @@ export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comm
         data: mentions.map((userId) => ({ commentId: comment.id, userId })),
       });
     }
-    await tx.outbox.create({ data: { commentId: comment.id } });
-    await touch(tx, node.type, node.id, now);
+    await tx.outbox.create({ data: { commentId: comment.id, status: isImportActor(ctx.actor) || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
+    await touch(tx, node.type, node.id, now, ctx.actor);
     return comment.id;
   });
   return viewComment(ctx, id);
@@ -96,6 +96,7 @@ export async function editComment(ctx: Ctx, input: EditCommentInput): Promise<Co
         editedAt: new Date(),
       },
     });
+    await touch(tx, comment.nodeType as NodeType, comment.nodeId, new Date(), ctx.actor);
   });
   return viewComment(ctx, input.id);
 }
@@ -112,6 +113,8 @@ export async function retractComment(ctx: Ctx, id: string): Promise<Comment> {
 }
 
 export async function commentVersions(ctx: Ctx, id: string): Promise<CommentVersion[]> {
+  const comment = await ctx.db.comment.findUnique({ where: { id }, select: { clientName: true } });
+  if (comment && isRestrictedClient(comment.clientName)) throw forbidden('来源受限');
   const rows = await ctx.db.commentVersion.findMany({
     where: { commentId: id },
     orderBy: { createdAt: 'desc' },

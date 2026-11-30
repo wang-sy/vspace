@@ -94,3 +94,14 @@ it('聚合的已关闭任务使用完成时间、关闭事件或更新时间作�
   await db.task.update({ where: { id: task.id }, data: { actualDoneAt: new Date('2026-01-15T00:00:00Z') } });
   expect((await get()).closedAt).toBe('2026-01-15T00:00:00.000Z');
 });
+
+it('任务分页按稳定顺序覆盖超出单页的数据', async () => {
+  const topic = await createTopic(ctx, { name: '分页测试方向' });
+  for (let i = 0; i < 5; i++) await createTask(ctx, { title: `分页任务 ${i}`, topicId: topic.id });
+  const all = await listTasks(ctx, { topicId: topic.id, limit: 200 });
+  const first = await listTasks(ctx, { topicId: topic.id, limit: 2, offset: 0 });
+  const second = await listTasks(ctx, { topicId: topic.id, limit: 2, offset: 2 });
+  const last = await listTasks(ctx, { topicId: topic.id, limit: 2, offset: 4 });
+  expect([...first, ...second, ...last].map(t => t.id)).toEqual(all.map(t => t.id));
+  expect(new Set([...first, ...second, ...last].map(t => t.id)).size).toBe(5);
+});

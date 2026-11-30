@@ -8,7 +8,6 @@ import { useUpdate, type Patch } from '../lib/hooks.ts';
 import { fullTime, relativeTime } from '../lib/time.ts';
 import { CommentStream } from '../components/Comments.tsx';
 import { useReasonDialog } from '../components/Dialog.tsx';
-import { Page } from '../components/Layout.tsx';
 import {
   DatePicker,
   PriorityPicker,
@@ -146,10 +145,10 @@ function TaskView({ t }: { t: TaskDetail }) {
   );
 
   return (
-    <Page wide>
+    <>
       <DetailLayout header={header} main={main} side={side} />
       {block.dialog}
       {reasonDialog}
-    </Page>
+    </>
   );
 }

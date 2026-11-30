@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import type { IdeaSummary, MemberRef, RequirementDetail, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
-import { REQUIREMENT_TYPE_LABELS } from '@vspace/core/contracts';
+import { REQUIREMENT_STATUS_LABELS, REQUIREMENT_TYPE_LABELS, TASK_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction } from '../lib/hooks.ts';
 import { daysUntil, shortDate, since } from '../lib/time.ts';
@@ -14,12 +14,18 @@ import { Icon } from './Icon.tsx';
 import { StatusPicker } from './pickers.tsx';
 import { Avatar, BlockedMark, cx, EmptyState, PriorityMark, StatusBadge, TagChip, Time } from './ui.tsx';
 import { useFinishRequirements } from './FinishRequirement.tsx';
+import { useFoldState } from './FoldList.tsx';
+import { SEARCH_REQUIREMENT_PAGE_SIZE, SEARCH_TASK_PAGE_SIZE } from './Pagination.tsx';
+import { activityOrder, staleLabel } from './activity-logic.ts';
+import { EvidenceList } from './EvidenceList.tsx';
 
-function Row({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+
+export function Row({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
   const navigate = useNavigate();
   return (
     <div
       role="link"
+      data-row-href={to}
       tabIndex={0}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('a,button,input')) return;
@@ -92,22 +98,27 @@ export function RequirementList({
   empty,
   userId,
   selectable = false,
+  pageParam = 'reqPage',
 }: {
   items: RequirementSummary[];
   showTopic?: boolean;
   empty?: ReactNode;
   userId?: string;
   selectable?: boolean;
+  filtered?: boolean;
+  storageName?: string;
+  paginate?: boolean;
+  pageParam?: string;
 }) {
   const { change, dialog } = useStatusChange('requirements');
   const [selected, setSelected] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState<string[]>([]);
+  const [expanded, setExpanded] = useFoldState<string[]>('requirements', []);
   const finish = useFinishRequirements();
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无需求" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
       {selectable && selected.length > 0 && <button className="m-2 text-sm text-primary-600" onClick={() => { const chosen = items.filter((r) => selected.includes(r.id)); finish.finish(chosen.map((r) => r.id), chosen.reduce((n, r) => n + r.taskCounts.open, 0)); }}>批量完成</button>}
-      {items.map((r) => {
+      <EvidenceList label="需求" pageParam={pageParam} pageSize={SEARCH_REQUIREMENT_PAGE_SIZE} items={activityOrder(items)} statusLabels={REQUIREMENT_STATUS_LABELS} render={(r) => {
         const closed = REQ_CLOSED.includes(r.status);
         return (
           <div key={r.id}><Row to={`/requirements/${r.id}`}>
@@ -119,6 +130,7 @@ export function RequirementList({
                 <span className="shrink-0 text-[12px] text-red-600">{REQUIREMENT_TYPE_LABELS.bug}</span>
               )}
               <span className={cx('truncate', closed && 'text-ink-3 line-through decoration-ink-3/40')}>{r.title}</span>
+              {staleLabel(r) && <span className="text-xs text-ink-3">{staleLabel(r)}</span>}
               {r.blocked && <BlockedMark reason={r.blockedReason} />}
               <span className="hidden min-w-0 shrink items-center gap-1 overflow-hidden md:flex">
                 {r.tags.slice(0, 3).map((t) => (
@@ -138,21 +150,21 @@ export function RequirementList({
             <MyDuties members={r.members} userId={userId} type="requirement" />
             <MemberAvatars members={r.members} />
             {!closed && <button className="text-xs text-primary-600" onClick={() => finish.finish([r.id], r.taskCounts.open)}>完成</button>}
-            <button aria-expanded={expanded.includes(r.id)} className="shrink-0 text-xs text-ink-3" onClick={() => setExpanded((prev) => prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id])}>{expanded.includes(r.id) ? '▾' : '▸'} 任务 {r.taskCounts.done}/{r.taskCounts.total}</button>
+            <button aria-expanded={expanded.includes(r.id)} className="shrink-0 text-xs text-ink-3" onClick={() => setExpanded((prev) => prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id])}>{expanded.includes(r.id) ? '▾' : '▸'} 任务</button>
           </Row>{expanded.includes(r.id) && <RequirementTasks id={r.id} closed={closed}/>}</div>
         );
-      })}
+      }} />
       {dialog}
       {finish.dialog}
     </div>
   );
 }
 
-function RequirementTasks({ id, closed }: { id: string; closed: boolean }) {
+function RequirementTasks({ id }: { id: string; closed: boolean }) {
   const q = useQuery({ queryKey: ['requirement', id], queryFn: () => api.get<RequirementDetail>(`/api/requirements/${id}`) });
   const open = (q.data?.tasks ?? []).filter((t) => !TASK_CLOSED.includes(t.status));
   const done = (q.data?.tasks ?? []).filter((t) => TASK_CLOSED.includes(t.status));
-  return <div className="ml-8 p-2">{q.isLoading && <span>加载中…</span>}{q.isError && <button onClick={() => void q.refetch()}>加载失败，重试</button>}{!closed && open.length > 0 && <TaskList items={open} showRequirement={false}/>} {done.length > 0 && <details><summary className="text-xs text-ink-3">已完成 {done.length} 项</summary><TaskList items={done} showRequirement={false}/></details>}</div>;
+  return <div className="ml-8 p-2">{q.isLoading && <span>加载中…</span>}{q.isError && <button onClick={() => void q.refetch()}>加载失败，重试</button>}{open.length > 0 && <TaskList items={open} showRequirement={false} pageParam={`requirement-${id}-open-task-page`}/>} {done.length > 0 && <details><summary className="text-xs text-ink-3">已结束任务</summary><TaskList items={done} showRequirement={false} pageParam={`requirement-${id}-done-task-page`}/></details>}</div>;
 }
 
 export function TaskList({
@@ -160,17 +172,23 @@ export function TaskList({
   showRequirement = true,
   empty,
   userId,
+  pageParam = 'taskPage',
 }: {
   items: TaskSummary[];
   showRequirement?: boolean;
   empty?: ReactNode;
   userId?: string;
+  filtered?: boolean;
+  storageName?: string;
+  paginate?: boolean;
+  prioritizeActive?: boolean;
+  pageParam?: string;
 }) {
   const { change, dialog } = useStatusChange('tasks');
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无任务" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
-      {items.map((t) => {
+      <EvidenceList label="任务" pageParam={pageParam} pageSize={SEARCH_TASK_PAGE_SIZE} items={activityOrder(items)} statusLabels={TASK_STATUS_LABELS} render={(t) => {
         const closed = TASK_CLOSED.includes(t.status);
         return (
           <Row key={t.id} to={`/tasks/${t.id}`}>
@@ -179,6 +197,7 @@ export function TaskList({
               <PriorityMark priority={t.priority} />
               {t.type === 'bug' && <span className="shrink-0 text-[12px] text-red-600">Bug</span>}
               <span className={cx('truncate', closed && 'text-ink-3 line-through decoration-ink-3/40')}>{t.title}</span>
+              {staleLabel(t) && <span className="text-xs text-ink-3">{staleLabel(t)}</span>}
               {t.blocked && <BlockedMark reason={t.blockedReason} />}
               <span className="hidden min-w-0 shrink items-center gap-1 overflow-hidden md:flex">
                 {t.tags.slice(0, 2).map((tag) => (
@@ -200,7 +219,7 @@ export function TaskList({
             <MemberAvatars members={t.members} />
           </Row>
         );
-      })}
+      }} />
       {dialog}
     </div>
   );

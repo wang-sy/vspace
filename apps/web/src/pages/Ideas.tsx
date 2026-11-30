@@ -5,7 +5,6 @@ import type { IdeaSummary } from '@vspace/core/contracts';
 import { isIdeaClosed } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useMe } from '../lib/hooks.ts';
-import { Page } from '../components/Layout.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { IdeaList } from '../components/rows.tsx';
 import { Button, EmptyState, ErrorState, Loading, PageHeader, Segmented } from '../components/ui.tsx';
@@ -22,7 +21,7 @@ export function IdeasPage() {
     filter === 'closed' ? isIdeaClosed(i.status) : filter === 'mine' ? i.proposer?.id === me.data?.id : !isIdeaClosed(i.status),
   );
   return (
-    <Page>
+    <>
       <PageHeader
         title="想法池"
         meta="还没成形的点子先放这里，讨论出结论后再转成需求。"
@@ -60,6 +59,6 @@ export function IdeasPage() {
           }
         />
       )}
-    </Page>
+    </>
   );
 }

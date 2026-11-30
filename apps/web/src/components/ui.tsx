@@ -1,6 +1,6 @@
 // 基础界面元素。
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from 'react';
-import { forwardRef } from 'react';
+import { forwardRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { NodeType, Priority, TagRef, UserRef } from '@vspace/core/contracts';
 import { PRIORITY_LABELS, statusLabel } from '@vspace/core/contracts';
@@ -99,6 +99,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
 const AVATAR_COLORS = ['#5841a8', '#5b6fb3', '#98602f', '#8a5aa8', '#365d9e', '#a65959', '#645b8f'];
 
 export function Avatar({ user, size = 20 }: { user: UserRef | null; size?: number }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (!user) {
     return (
       <span
@@ -107,10 +108,11 @@ export function Avatar({ user, size = 20 }: { user: UserRef | null; size?: numbe
       />
     );
   }
-  if (user.avatarUrl) {
+  if (user.avatarUrl && user.avatarUrl !== failedUrl) {
     return (
       <img
         src={user.avatarUrl}
+        onError={() => setFailedUrl(user.avatarUrl)}
         alt=""
         className="shrink-0 rounded-full object-cover"
         style={{ width: size, height: size }}
@@ -346,11 +348,11 @@ export function PageHeader({
   return (
     <header className="mb-5">
       <div className="flex flex-wrap items-start gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_12rem]">
           <h1 className="text-[22px] leading-[30px] font-semibold break-words">{title}</h1>
           {meta && <div className="mt-1 text-[13px] text-ink-3">{meta}</div>}
         </div>
-        {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+        {actions && <div className="flex max-w-full flex-wrap items-center gap-2">{actions}</div>}
       </div>
       {children}
     </header>
@@ -367,7 +369,7 @@ export function Tabs<T extends string>({
   onChange: (v: T) => void;
 }) {
   return (
-    <div role="tablist" className="-mx-1 mb-5 flex gap-1 overflow-x-auto border-b border-line px-1">
+    <div role="tablist" className="mb-5 flex gap-1 overflow-x-auto border-b border-line">
       {tabs.map((tab) => (
         <button
           key={tab.value}

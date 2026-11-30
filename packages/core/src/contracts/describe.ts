@@ -25,11 +25,11 @@ function plain(field: string, value: FieldValue, nodeType: NodeType): string {
   if (isNamed(value)) return value.name;
   if (Array.isArray(value)) return joinNames(value) || '无';
   if (field === 'status') return statusLabel(nodeType, String(value));
-  if (field === 'priority') return PRIORITY_LABELS[value as Priority] ?? String(value);
+  if (field === 'priority') return PRIORITY_LABELS[value as Priority] ?? '其他';
   if (field === 'type') {
     const labels: Record<string, string> =
       nodeType === 'task' ? TASK_TYPE_LABELS : REQUIREMENT_TYPE_LABELS;
-    return labels[String(value)] ?? String(value);
+    return labels[String(value)] ?? '其他';
   }
   return String(value);
 }
@@ -37,8 +37,11 @@ function plain(field: string, value: FieldValue, nodeType: NodeType): string {
 /** 一个字段变化的描述，例如\"把状态从「进行中」改为「待验收」\"。 */
 export function describeChange(change: FieldChange, nodeType: NodeType): string {
   const { field, from, to } = change;
-  const label = FIELD_LABELS[field] ?? field;
+  const label = FIELD_LABELS[field] ?? '信息';
+  if (!FIELD_LABELS[field] && field !== 'allTasksClosed' && field !== 'members') return '更新了信息';
   switch (field) {
+    case 'allTasksClosed':
+      return to ? '任务已全部结束，可确认是否完成需求' : '任务不再全部结束';
     case 'blocked':
       return to ? `标记为阻塞：${String(to)}` : '解除了阻塞';
     case 'description':

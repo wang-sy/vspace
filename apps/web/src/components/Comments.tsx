@@ -7,23 +7,41 @@ import { NODE_TYPE_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction, useMe } from '../lib/hooks.ts';
 import { Composer, LinkCards, type ComposerValue } from './Composer.tsx';
-import { mergeSystem, NodeLink, SystemLine } from './feed.tsx';
+import { mergeSystem, NodeLink, RestrictedSourceSummary, SystemLine } from './feed.tsx';
 import { Icon } from './Icon.tsx';
+import { FoldList } from './FoldList.tsx';
+import { FOLD_PAGE } from './fold-logic.ts';
 import { Markdown } from './Markdown.tsx';
 import { Avatar, cx, EmptyState, Loading, Time } from './ui.tsx';
 
 type Block = { kind: 'comment'; comment: Comment } | { kind: 'system'; items: Comment[] };
 
-function toBlocks(list: Comment[]): Block[] {
+// Keep a restricted thread in place when it contains a visible reply.
+function partitionCommentSources(list: Comment[]) {
+  const discussion: Comment[] = [];
+  const sourceIds = new Set<string>();
+  for (const comment of list) {
+    if (comment.restrictedSource && comment.replies.every(reply => reply.restrictedSource)) {
+      sourceIds.add(comment.id);
+      for (const reply of comment.replies) sourceIds.add(reply.id);
+    } else {
+      discussion.push(comment);
+    }
+  }
+  return { discussion, sourceIds };
+}
+
+function toBlocks(list: Comment[]) {
+  const { discussion, sourceIds } = partitionCommentSources(mergeSystem(list));
   const blocks: Block[] = [];
-  for (const c of mergeSystem(list)) {
+  for (const c of discussion) {
     const last = blocks[blocks.length - 1];
-    if (c.kind === 'system') {
+    if (c.kind === 'system' && !c.restrictedSource && !c.replies.length) {
       if (last?.kind === 'system') last.items.push(c);
       else blocks.push({ kind: 'system', items: [c] });
     } else blocks.push({ kind: 'comment', comment: c });
   }
-  return blocks;
+  return { blocks, sourceIds };
 }
 
 function SystemBlock({ items, nodeId }: { items: Comment[]; nodeId: string }) {
@@ -76,22 +94,24 @@ export function CommentStream({
     }
   }, [comments.data, location.hash]);
 
-  const blocks = useMemo(() => toBlocks(comments.data ?? []), [comments.data]);
+  const { blocks, sourceIds } = useMemo(() => toBlocks(comments.data ?? []), [comments.data]);
+  const target = location.hash.startsWith('#c-') ? location.hash.slice(3) : '';
+  const targetIndex = target ? blocks.findIndex(b => b.kind === 'comment' && (b.comment.id === target || b.comment.replies.some(r => r.id === target))) : -1;
 
   return (
-    <section>
+    <section id="follow-up">
       <div className="mb-3 flex items-center gap-2">
         <h2 className="text-sm font-semibold">{title}</h2>
       </div>
       {comments.isLoading ? (
         <Loading />
-      ) : blocks.length === 0 ? (
+      ) : blocks.length === 0 && !sourceIds.size ? (
         <EmptyState compact title="还没有讨论" />
       ) : (
         <div className="mb-4">
-          {blocks.map((b, i) =>
+          <FoldList items={blocks} pageSize={FOLD_PAGE} minimum={targetIndex + 1} render={(b) =>
             b.kind === 'system' ? (
-              <SystemBlock key={`s${i}-${b.items[0]!.id}`} items={b.items} nodeId={id} />
+              <SystemBlock key={`s-${b.items[0]!.id}`} items={b.items} nodeId={id} />
             ) : (
               <CommentItem
                 key={b.comment.id}
@@ -99,8 +119,9 @@ export function CommentStream({
                 nodeId={id}
                 onReply={(v) => add.mutateAsync({ ...v, parentId: b.comment.id })}
               />
-            ),
-          )}
+            )
+          } />
+          {sourceIds.size > 0 && <RestrictedSourceSummary count={sourceIds.size} id={sourceIds.has(target) ? `c-${target}` : undefined}/>}
         </div>
       )}
       <Composer onSubmit={(v) => add.mutateAsync(v)} />
@@ -122,8 +143,14 @@ function CommentItem({
   const me = useMe();
   const [replying, setReplying] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [showReplies, setShowReplies] = useState(!comment.resolved);
-  const mine = me.data?.id === comment.author?.id;
+  const hash = useLocation().hash;
+  const { discussion: replies, sourceIds } = partitionCommentSources(comment.replies);
+  const target = hash.startsWith('#c-') ? hash.slice(3) : '';
+  const targetReply = comment.replies.some(r => r.id === target);
+  const [replyToggle, setReplyToggle] = useState<{ hash: string; open: boolean } | null>(null);
+  const showReplies = replyToggle?.hash === hash ? replyToggle.open : !comment.resolved || targetReply;
+  const setShowReplies = (open: boolean) => setReplyToggle({ hash, open });
+  const mine = !!comment.author && comment.author.id === me.data?.id;
   const edit = useAction((v: ComposerValue) =>
     api.patch(`/api/comments/${comment.id}`, { body: v.body, links: v.links }),
   );
@@ -133,61 +160,69 @@ function CommentItem({
   return (
     <div id={`c-${comment.id}`} className={cx('rounded-lg', isReply ? 'py-2' : 'my-2 py-2')}>
       <div className="flex items-start gap-2.5">
-        <Avatar user={comment.author} size={isReply ? 22 : 26} />
+        {!comment.restrictedSource && comment.kind === 'user' && <Avatar user={comment.author} size={isReply ? 22 : 26} />}
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
-            <span className="font-medium">{comment.author?.name ?? '已删除用户'}</span>
-            {comment.via === 'agent' && (
-              <span className="inline-flex items-center gap-0.5 text-[12px] text-ink-3" title={comment.clientName ?? undefined}>
-                <Icon name="bot" size={12} />
-                通过 {comment.clientName ?? 'Agent'}
-              </span>
-            )}
-            <Time iso={comment.createdAt} className="text-[12px] text-ink-3" />
-            {comment.edited && <span className="text-[12px] text-ink-3">已编辑</span>}
-            {comment.node.id !== nodeId && (
-              <span className="text-[12px] text-ink-3">
-                在{NODE_TYPE_LABELS[comment.node.type]} <NodeLink node={comment.node} className="font-normal text-ink-2" />
-              </span>
-            )}
-            {comment.hasNewReplies && <span className="text-[12px] font-medium text-primary-600">有新回复</span>}
-          </div>
-          {comment.retracted ? (
-            <div className="mt-1 text-[13px] text-ink-3">此评论已撤回</div>
-          ) : editing ? (
-            <div className="mt-1.5">
-              <Composer
-                compact
-                autoFocus
-                initial={comment.body}
-                submitLabel="保存"
-                onCancel={() => setEditing(false)}
-                onSubmit={async (v) => {
-                  await edit.mutateAsync(v);
-                  setEditing(false);
-                }}
-              />
-            </div>
+          {comment.restrictedSource ? (
+            <RestrictedSourceSummary count={1 + sourceIds.size} id={sourceIds.has(target) ? `c-${target}` : undefined}/>
+          ) : comment.kind === 'system' ? (
+            <SystemLine comment={comment} showNode={comment.node.id !== nodeId}/>
           ) : (
-            <div className="mt-1 text-sm">
-              <Markdown text={comment.body} />
-              <LinkCards links={comment.links} />
-            </div>
-          )}
-          {!comment.retracted && !editing && (
-            <div className="mt-1 flex flex-wrap items-center gap-0.5 text-[12px] text-ink-3">
-              {!isReply && (
-                <ActionButton onClick={() => setReplying(!replying)} label="回复" />
+            <>
+              <div className="flex flex-wrap items-center gap-x-2 text-[13px]">
+                <span className="font-medium">{comment.author?.name ?? '作者未知'}</span>
+                {comment.via === 'agent' && (
+                  <span className="inline-flex items-center gap-0.5 text-[12px] text-ink-3" title={comment.clientName ?? undefined}>
+                    <Icon name="bot" size={12} />
+                    通过 {comment.clientName ?? 'Agent'}
+                  </span>
+                )}
+                <Time iso={comment.createdAt} className="text-[12px] text-ink-3" />
+                {comment.edited && <span className="text-[12px] text-ink-3">已编辑</span>}
+                {comment.node.id !== nodeId && (
+                  <span className="text-[12px] text-ink-3">
+                    在{NODE_TYPE_LABELS[comment.node.type]} <NodeLink node={comment.node} className="font-normal text-ink-2" />
+                  </span>
+                )}
+                {comment.hasNewReplies && <span className="text-[12px] font-medium text-primary-600">有新回复</span>}
+              </div>
+              {comment.retracted ? (
+                <div className="mt-1 text-[13px] text-ink-3">此评论已撤回</div>
+              ) : editing ? (
+                <div className="mt-1.5">
+                  <Composer
+                    compact
+                    autoFocus
+                    initial={comment.body}
+                    submitLabel="保存"
+                    onCancel={() => setEditing(false)}
+                    onSubmit={async (v) => {
+                      await edit.mutateAsync(v);
+                      setEditing(false);
+                    }}
+                  />
+                </div>
+              ) : (
+                <div className="mt-1 text-sm">
+                  <Markdown text={comment.body} />
+                  <LinkCards links={comment.links} />
+                </div>
               )}
-              {!isReply && comment.replies.length > 0 && (
-                <ActionButton
-                  onClick={() => resolve.mutate(!comment.resolved)}
-                  label={comment.resolved ? '重新打开' : '标记已解决'}
-                />
+              {!comment.retracted && !editing && (
+                <div className="mt-1 flex flex-wrap items-center gap-0.5 text-[12px] text-ink-3">
+                  {!isReply && (
+                    <ActionButton onClick={() => setReplying(!replying)} label="回复" />
+                  )}
+                  {!isReply && comment.replies.length > 0 && (
+                    <ActionButton
+                      onClick={() => resolve.mutate(!comment.resolved)}
+                      label={comment.resolved ? '重新打开' : '标记已解决'}
+                    />
+                  )}
+                  {mine && <ActionButton onClick={() => setEditing(true)} label="编辑" />}
+                  {mine && <ActionButton onClick={() => retract.mutate()} label="撤回" />}
+                </div>
               )}
-              {mine && <ActionButton onClick={() => setEditing(true)} label="编辑" />}
-              {mine && <ActionButton onClick={() => retract.mutate()} label="撤回" />}
-            </div>
+            </>
           )}
           {!isReply && comment.replies.length > 0 && (
             <div className="mt-1">
@@ -203,7 +238,7 @@ function CommentItem({
               )}
               {showReplies && (
                 <div className="border-l-2 border-line-2 pl-3">
-                  {comment.replies.map((r) => (
+                  {replies.map((r) => (
                     <CommentItem
                       key={r.id}
                       comment={r}
@@ -212,11 +247,12 @@ function CommentItem({
                       isReply
                     />
                   ))}
+                  {!comment.restrictedSource && sourceIds.size > 0 && <RestrictedSourceSummary count={sourceIds.size} id={sourceIds.has(target) ? `c-${target}` : undefined}/>}
                 </div>
               )}
             </div>
           )}
-          {replying && (
+          {!comment.restrictedSource && replying && (
             <div className="mt-2">
               <Composer
                 compact

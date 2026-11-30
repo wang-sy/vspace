@@ -8,7 +8,6 @@ import { useAction, useTags } from '../lib/hooks.ts';
 import { relativeTime } from '../lib/time.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { Page } from '../components/Layout.tsx';
 import { Picker, Popover } from '../components/Picker.tsx';
 import { IdeaList, RequirementList, TaskList } from '../components/rows.tsx';
 import { Button, Checkbox, cx, EmptyState, ErrorState, Input, Loading, PageHeader, Section } from '../components/ui.tsx';
@@ -50,7 +49,7 @@ export function TagPage() {
   const total = d.ideas.length + d.requirements.length + d.tasks.length;
 
   return (
-    <Page>
+    <>
       <PageHeader
         title={
           <span className="flex items-center gap-2">
@@ -98,7 +97,7 @@ export function TagPage() {
           </ul>
         </Section>
       )}
-    </Page>
+    </>
   );
 }
 

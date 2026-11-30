@@ -2,7 +2,7 @@
 import {
   describeEvent,
   NODE_TYPE_LABELS,
-  parseEvent,
+  isRestrictedClient, parseEvent,
   type Db,
   type FieldValue,
   type NodeType,
@@ -114,6 +114,7 @@ function excerpt(text: string, max = 140): string {
 
 /** 计算一条评论应该通知谁、发什么。每人只收一条，评论者本人不收。 */
 export async function planDelivery(db: Db, comment: CommentRow, publicUrl: string): Promise<Delivery> {
+  if (isRestrictedClient(comment.clientName)) return { direct: [], chats: [] };
   const node = await loadNode(db, comment.nodeType as NodeType, comment.nodeId);
   if (!node) return { direct: [], chats: [] };
   const actorId = comment.authorId ?? comment.actorId;

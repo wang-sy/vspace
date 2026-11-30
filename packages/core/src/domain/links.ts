@@ -35,21 +35,21 @@ export async function link(ctx: Ctx, input: LinkInput): Promise<void> {
     await tx.link.create({ data: { ...key, createdById: ctx.actor.userId } });
     await recordEvent(tx, ctx.actor, a, { kind: 'linked', target: b });
     await recordEvent(tx, ctx.actor, b, { kind: 'linked', target: a });
-    await touch(tx, a.type, a.id);
-    await touch(tx, b.type, b.id);
+    await touch(tx, a.type, a.id, undefined, ctx.actor);
+    await touch(tx, b.type, b.id, undefined, ctx.actor);
   });
 }
 
 export async function unlink(ctx: Ctx, input: LinkInput): Promise<void> {
   check(input);
   await ctx.db.$transaction(async (tx) => {
+    const [a, b] = await Promise.all([getNodeRef(tx, input.a), getNodeRef(tx, input.b)]);
     const [first, second] = ordered(input.a, input.b);
     if (!first || !second) return;
     const key = { aType: first.type, aId: first.id, bType: second.type, bId: second.id };
     const existing = await tx.link.findUnique({ where: { aType_aId_bType_bId: key } });
     if (!existing) return;
     await tx.link.delete({ where: { id: existing.id } });
-    const [a, b] = await Promise.all([getNodeRef(tx, input.a), getNodeRef(tx, input.b)]);
     await recordEvent(tx, ctx.actor, a, { kind: 'unlinked', target: b });
     await recordEvent(tx, ctx.actor, b, { kind: 'unlinked', target: a });
   });

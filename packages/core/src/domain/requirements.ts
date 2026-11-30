@@ -17,6 +17,7 @@ import type {
 import type { Tx } from '../db.ts';
 import type { Actor, Ctx } from './context.ts';
 import { invalid, notFound } from './errors.ts';
+import { activityRowSelect, requirementActivities } from './business-activity.ts';
 import { ChangeSet, createdBy, modifiedBy, recordEvent, touch } from './journal.ts';
 import { linkedNodes } from './links.ts';
 import {
@@ -37,6 +38,7 @@ import {
   isoOrNull,
   loadUsers,
   statusHistory,
+  requirementSummaryPage,
   toRequirementSummaries,
   toTaskSummaries,
 } from './views.ts';
@@ -83,12 +85,9 @@ export async function listRequirements(
     where.id = { in: idFilters.reduce((acc, ids) => acc.filter((id) => ids.includes(id))) };
   }
 
-  const rows = await ctx.db.requirement.findMany({
-    where,
-    orderBy: [{ lastActivityAt: 'desc' }],
-    take: input.limit ?? 200,
-  });
-  return toRequirementSummaries(ctx.db, rows);
+  const candidates = await ctx.db.requirement.findMany({ where, select: activityRowSelect });
+  const activity = await requirementActivities(ctx.db, candidates);
+  return requirementSummaryPage(ctx.db, activity, 0, input.limit ?? 200);
 }
 
 export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementDetail> {
@@ -105,11 +104,17 @@ export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementD
     statusHistory(db, 'requirement', row),
     loadUsers(db, [row.createdById]),
   ]);
+  const evidence = await db.comment.findMany({ where: { nodeType: 'requirement', nodeId: id, retracted: false, OR: [{ clientName: 'history-intake' }, { clientName: '历史导入' }] }, orderBy: { createdAt: 'asc' } });
+  let evidencedHistory: {status: string; at: Date | string; actor_kind: string; verified: number}[] = [];
+  try { evidencedHistory = await db.$queryRaw`SELECT h.status, h.at, h.actor_kind, EXISTS(SELECT 1 FROM requirement_activity_evidence e WHERE e.req_id=h.req_id AND e.source_key=h.source_key AND e.event_at=h.at) AS verified FROM requirement_status_history h WHERE h.req_id = ${id} ORDER BY h.at`; } catch { /* optional migration */ }
   const sourceRefs = await findNodeRefs(db, sources.map((s) => ({ type: 'idea', id: s.ideaId })));
   const openTasks = taskRows.filter((t) => !isTaskClosed(t.status)).length;
 
   return {
     ...summary,
+    // No per-user ACL is available here; never expose raw imported text, IDs or links.
+    evidenceSources: evidence.filter(e => e.body).map(() => ({ type: '历史来源', at: null, restricted: true })),
+    evidencedHistory: evidencedHistory.map(h => ({ status: h.status, at: h.actor_kind === 'manual' || h.verified ? new Date(h.at).toISOString() : null, actorKind: h.actor_kind })),
     description: row.description,
     participants: summary.members.filter((m) => m.duty === 'member').map((m) => m.user),
     chatId: row.chatId,
@@ -132,6 +137,7 @@ export async function createRequirement(
   input: CreateRequirementInput,
 ): Promise<RequirementDetail> {
   if (input.members !== undefined && (input.ownerId !== undefined || input.participantIds !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
+  if (input.plannedStartDate && input.dueDate && input.plannedStartDate > input.dueDate) throw invalid('计划开始日期不能晚于截止日期');
   const id = await ctx.db.$transaction(async (tx) => {
     const topic = await resolveOptionalTopic(tx, input.topicId);
     const status = input.status ?? 'backlog';
@@ -165,7 +171,7 @@ export async function createRequirement(
       await tx.requirementSourceIdea.create({ data: { requirementId: requirement.id, ideaId } });
     }
     await recordEvent(tx, ctx.actor, { type: 'requirement', id: requirement.id }, { kind: 'created' });
-    if (topic) await touch(tx, 'topic', topic.id);
+    await touch(tx, 'requirement', requirement.id, now, ctx.actor);
     return requirement.id;
   });
   return getRequirement(ctx, id);
@@ -193,6 +199,9 @@ export async function updateRequirement(
   await ctx.db.$transaction(async (tx) => {
     const current = await tx.requirement.findUnique({ where: { id: input.id } });
     if (!current) throw notFound('需求');
+    const start = input.plannedStartDate === undefined ? current.plannedStartDate : input.plannedStartDate;
+    const due = input.dueDate === undefined ? current.dueDate : input.dueDate;
+    if ((input.plannedStartDate !== undefined || input.dueDate !== undefined) && start && due && start > due) throw invalid('计划开始日期不能晚于截止日期');
     const now = new Date();
     const changes = new ChangeSet();
     const data: Prisma.RequirementUncheckedUpdateInput = {};
@@ -281,8 +290,8 @@ export async function updateRequirement(
       cancelled ? { body: input.reason } : {},
     );
     if (cancelled) await cancelOpenTasks(tx, ctx.actor, current.id, input.cancelTaskIds);
-    await touch(tx, 'requirement', current.id, now);
-    if (changes.has('topic') && current.topicId) await touch(tx, 'topic', current.topicId, now);
+    await touch(tx, 'requirement', current.id, now, ctx.actor);
+    if (changes.has('topic') && current.topicId) await touch(tx, 'topic', current.topicId, now, ctx.actor);
   });
   return getRequirement(ctx, input.id);
 }
@@ -350,7 +359,7 @@ export async function finishRequirements(ctx: Ctx, input: FinishRequirementsInpu
       if (row.status !== 'done') {
         await tx.requirement.update({ where: { id: row.id }, data: { ...statusSideEffects(row, 'done', now), ...modifiedBy(ctx.actor, now) } });
         await recordEvent(tx, ctx.actor, { type: 'requirement', id: row.id }, { kind: 'changed', changes: [{ field: 'status', from: row.status, to: 'done' }], ...(input.reason ? { reason: input.reason } : {}) });
-        await touch(tx, 'requirement', row.id, now);
+        await touch(tx, 'requirement', row.id, now, ctx.actor);
       }
     }
     return { ids: rows.map((r) => r.id), kept };
@@ -385,7 +394,7 @@ export async function confirmRequirementActive(ctx: Ctx, id: string) {
     if (!row) throw notFound('需求');
     if (REQUIREMENT_CLOSED.includes(row.status as RequirementStatus)) throw invalid('已关闭的需求不能确认仍在进行');
     await recordEvent(tx, ctx.actor, { type: 'requirement', id }, { kind: 'changed', changes: [] }, { body: '确认仍在进行' });
-    await touch(tx, 'requirement', id);
+    await touch(tx, 'requirement', id, undefined, ctx.actor);
   });
   return getRequirement(ctx, id);
 }

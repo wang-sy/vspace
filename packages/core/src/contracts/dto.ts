@@ -80,6 +80,12 @@ export interface Blocked {
 }
 
 export interface RequirementSummary extends Blocked {
+  businessActivityAt?: string | null;
+  manualActivityAt?: string | null;
+  lastEvidencedAt?: string | null;
+  firstEvidencedAt?: string | null;
+  activityDates?: string[];
+  lastEvidenceKind?: string | null;
   id: string;
   title: string;
   type: RequirementType;
@@ -118,6 +124,8 @@ export interface Audit {
 }
 
 export interface RequirementDetail extends RequirementSummary, Audit {
+  evidenceSources?: { type: string; at: string | null; restricted: boolean }[];
+  evidencedHistory?: { status: string; at: string | null; actorKind: string }[];
   description: string;
   participants: UserRef[];
   chatId: string | null;
@@ -133,6 +141,12 @@ export interface RequirementDetail extends RequirementSummary, Audit {
 }
 
 export interface TaskSummary extends Blocked {
+  businessActivityAt?: string | null;
+  manualActivityAt?: string | null;
+  lastEvidencedAt?: string | null;
+  firstEvidencedAt?: string | null;
+  activityDates?: string[];
+  lastEvidenceKind?: string | null;
   id: string;
   title: string;
   type: TaskType;
@@ -214,6 +228,8 @@ export interface Comment {
   node: NodeRef;
   parentId: string | null;
   kind: 'user' | 'system';
+  /** 此记录来自受限的历史导入，其身份、正文和链接已脱敏。 */
+  restrictedSource: boolean;
   author: UserRef | null;
   /** 系统评论的操作人；自动推进时为 null，表示"系统"。 */
   actor: UserRef | null;

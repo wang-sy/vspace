@@ -1,3 +1,4 @@
+import { RequirementsView } from './pages/lists.tsx';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -46,6 +47,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="/mine" element={<MinePage />} />
             <Route path="/topics/:id" element={<TopicPage />} />
             <Route path="/unclassified" element={<UnclassifiedPage />} />
+            <Route path="/requirements" element={<RequirementsView topic={null} all />} />
             <Route path="/requirements/:id" element={<RequirementPage />} />
             <Route path="/tasks/:id" element={<TaskPage />} />
             <Route path="/tags/:id" element={<TagPage />} />

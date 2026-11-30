@@ -16,6 +16,10 @@ const markdown = z.string().max(100_000);
 const date = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD')
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+  }, '日期不存在')
   .nullable();
 const userRef = z.string().min(1).describe('用户 ID，或团队内唯一的用户名');
 const tagNames = z
@@ -220,6 +224,7 @@ export const listTasksInput = z.object({
   includeClosed: z.boolean().optional(),
   query: z.string().optional(),
   limit,
+  offset: z.number().int().min(0).optional(),
 });
 
 // ---------- 关联 ----------
@@ -290,6 +295,7 @@ export const activityInput = z.object({
 export const searchInput = z.object({
   query: z.string().trim().min(1),
   limit,
+  offset: z.number().int().min(0).optional(),
 });
 
 export const listUsersInput = z.object({ query: z.string().optional() });
@@ -341,7 +347,7 @@ export const aggregateInput = z.object({
   topicIds: z.array(z.string()).optional().describe('Topic ID 或名称的列表，none 表示未归类'), memberId: z.string().optional().describe('用户 ID 或唯一用户名'), role: z.string().optional(),
   status: z.array(z.string()).optional(), priority: z.array(z.string()).optional(), type: z.array(z.string()).optional(),
   mine: z.boolean().optional(), overdue: z.boolean().optional(), blocked: z.boolean().optional(),
-  unfinished: z.boolean().optional(), query: z.string().optional(), includeTasks: z.boolean().optional(),
+  unfinished: z.boolean().optional(), query: z.string().optional(), includeTasks: z.boolean().optional(), includeActivityDates: z.boolean().optional(),
   from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
 });
 export type AggregateInput = z.infer<typeof aggregateInput>;

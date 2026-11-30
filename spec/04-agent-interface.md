@@ -71,4 +71,4 @@ MCP、CLI 和网页共用同一套后端 API；网页上的每个操作都有对
 
 `board_summary` 返回 `byStatus`、按 Topic 名称计数的 `byTopic`，以及未结束的 `overdue` 和 `blocked` 事项；传 `includePersonSummary: true` 时附带按用户 ID 计数的 `byPerson`。`timeline` 返回 `requirements` 和 `tasks`，默认仅返回需求；`includeTasks: true` 包含任务。`from` 和 `to` 为 `YYYY-MM-DD`，按事项时间区间交集筛选。两工具均接受 `topicIds`、`memberId`、`role`、`status`、`priority`、`type`、`mine`、`overdue`、`blocked`、`unfinished`、`query`。网页使用 `GET /api/aggregate`，数组以逗号分隔；工具可通过 MCP、CLI 的 `vspace call` 或 `POST /api/tools/:name` 调用。
 
-`get_dashboard` 默认返回事项及 Topic 进展，不返回成员工作列表；仅明确传 `groupBy: "member"` 才附带成员列表。动态和周报以 Topic 和事项为主语，不排名、不比较成员；操作人只作次要背景。完成度排除已取消需求，近 7 天以实际开始和完成时间计算，未来 14 天上线按预计日期计算。
+`get_dashboard` 默认返回事项及 Topic 进展，不返回成员工作列表；仅明确传 `groupBy: "member"` 才附带成员列表。动态和周报以 Topic 和事项为主语，不排名、不比较成员；操作人只作次要背景。近 7 天以实际开始和完成时间计算，未来 14 天上线按预计日期计算。

@@ -1,6 +1,7 @@
 export * from './contracts/index.ts';
 export { createDb, databaseUrl, type Db, type Tx } from './db.ts';
 export type { Actor, Ctx } from './domain/context.ts';
+export { isRestrictedClient } from './domain/context.ts';
 export { DomainError, type DomainErrorCode } from './domain/errors.ts';
 export { parseEvent } from './domain/journal.ts';
 export { toComments } from './domain/views.ts';

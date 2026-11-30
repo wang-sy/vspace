@@ -3,7 +3,7 @@
 import type { FieldChange, FieldValue, SystemEvent } from '../contracts/dto.ts';
 import type { NodeType } from '../contracts/enums.ts';
 import type { Tx } from '../db.ts';
-import type { Actor } from './context.ts';
+import { storedClientName, type Actor } from './context.ts';
 
 /** 收集一次更新里的字段变化；值相同的字段自动忽略。 */
 export class ChangeSet {
@@ -47,18 +47,33 @@ export async function recordEvent(
       kind: 'system',
       actorId: actor?.userId ?? null,
       via: by.via,
-      clientName: by.clientName,
+      clientName: storedClientName(by),
       body: options.body ?? '',
       event: JSON.stringify(event),
       createdAt: now,
     },
   });
-  await tx.outbox.create({ data: { commentId: comment.id, status: options.skipNotification || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
+  if (node.type === 'requirement' && event.kind === 'changed') {
+    const change = event.changes.find(c => c.field === 'status');
+    if (change && typeof change.to === 'string') {
+      const tables = process.env.DB_PROVIDER === 'postgresql'
+        ? await tx.$queryRawUnsafe<{name: string}[]>("SELECT table_name AS name FROM information_schema.tables WHERE table_name = 'requirement_status_history'")
+        : await tx.$queryRawUnsafe<{name: string}[]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'requirement_status_history'");
+      if (tables.length && (by.via === 'web' || isImportActor(by))) {
+        const kind = isImportActor(by) ? 'import' : 'manual';
+        await tx.$executeRaw`INSERT INTO requirement_status_history (req_id,status,at,source_key,actor_kind,note) VALUES (${node.id},${change.to},${now},${comment.id},${kind},${options.body ?? null})`;
+      }
+    }
+  }
+  await tx.outbox.create({ data: { commentId: comment.id, status: isImportActor(by) || options.skipNotification || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
   return comment;
 }
 
 /** 刷新节点及其上级的最后活动时间：任务 → 需求 → Topic。 */
-export async function touch(tx: Tx, type: NodeType, id: string, at = new Date()): Promise<void> {
+export const isImportActor = (actor: Actor) => actor.historicalImport === true;
+
+export async function touch(tx: Tx, type: NodeType, id: string, at = new Date(), actor?: Actor): Promise<void> {
+  if (actor && isImportActor(actor)) return;
   const data = { lastActivityAt: at };
   if (type === 'topic') {
     await tx.topic.update({ where: { id }, data });
@@ -66,17 +81,31 @@ export async function touch(tx: Tx, type: NodeType, id: string, at = new Date())
     await tx.idea.update({ where: { id }, data });
   } else if (type === 'requirement') {
     const requirement = await tx.requirement.update({ where: { id }, data });
-    if (requirement.topicId) await touch(tx, 'topic', requirement.topicId, at);
+    if (actor?.via === 'web') {
+      const columns = process.env.DB_PROVIDER === 'postgresql'
+        ? await tx.$queryRawUnsafe<{name: string}[]>(`SELECT column_name AS name FROM information_schema.columns WHERE table_name = 'Requirement'`)
+        : await tx.$queryRawUnsafe<{name: string}[]>('PRAGMA table_info("Requirement")');
+      if (['business_activity_at', 'last_evidenced_at'].every(name => columns.some(c => c.name === name))) {
+        const tables = process.env.DB_PROVIDER === 'postgresql'
+          ? await tx.$queryRawUnsafe<{name: string}[]>("SELECT table_name AS name FROM information_schema.tables WHERE table_name = 'requirement_activity_evidence'")
+          : await tx.$queryRawUnsafe<{name: string}[]>("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'requirement_activity_evidence'");
+        const rows = tables.length ? await tx.$queryRaw<{event_at: Date | string}[]>`SELECT event_at FROM requirement_activity_evidence WHERE req_id = ${id}` : [];
+        const latestMs = Math.max(at.getTime(), ...rows.map(r => new Date(r.event_at).getTime()).filter(Number.isFinite));
+        const latest = new Date(latestMs);
+        await tx.$executeRaw`UPDATE "Requirement" SET business_activity_at = ${latest} WHERE id = ${id}`;
+      }
+    }
+    if (requirement.topicId) await touch(tx, 'topic', requirement.topicId, at, actor);
   } else {
     const task = await tx.task.update({ where: { id }, data });
-    if (task.requirementId) await touch(tx, 'requirement', task.requirementId, at);
-    else if (task.topicId) await touch(tx, 'topic', task.topicId, at);
+    if (task.requirementId) await touch(tx, 'requirement', task.requirementId, at, actor);
+    else if (task.topicId) await touch(tx, 'topic', task.topicId, at, actor);
   }
 }
 
 /** 字段被修改：同时刷新最后修改时间、修改人和最后活动时间。 */
 export function modifiedBy(actor: Actor, at = new Date()) {
-  return { updatedAt: at, updatedById: actor.userId, lastActivityAt: at };
+  return isImportActor(actor) ? {} : { updatedAt: at, updatedById: actor.userId, lastActivityAt: at };
 }
 
 export function createdBy(actor: Actor) {

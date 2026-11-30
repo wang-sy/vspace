@@ -23,6 +23,7 @@ export function Popover({
   disabled,
   width = 260,
   align = 'start',
+  mobileSheet = true,
   children,
   onOpenChange,
 }: {
@@ -32,14 +33,16 @@ export function Popover({
   disabled?: boolean;
   width?: number;
   align?: 'start' | 'end';
+  mobileSheet?: boolean;
   children: (close: () => void) => ReactNode;
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpenState] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; maxHeight: number } | null>(null);
   const mobile = useIsMobile();
+  const showSheet = mobile && mobileSheet;
 
   const setOpen = useCallback(
     (v: boolean) => {
@@ -51,7 +54,7 @@ export function Popover({
   const close = useCallback(() => setOpen(false), [setOpen]);
 
   useLayoutEffect(() => {
-    if (!open || mobile || !anchor.current) return;
+    if (!open || showSheet || !anchor.current) return;
     const place = () => {
       const rect = anchor.current!.getBoundingClientRect();
       const vw = window.innerWidth;
@@ -61,10 +64,7 @@ export function Popover({
       const below = vh - rect.bottom - 12;
       const above = rect.top - 12;
       if (below >= 240 || below >= above) setPos({ top: rect.bottom + 4, left, maxHeight: Math.min(420, below) });
-      else {
-        const maxHeight = Math.min(420, above);
-        setPos({ top: rect.top - 4 - maxHeight, left, maxHeight });
-      }
+      else setPos({ bottom: vh - rect.top + 4, left, maxHeight: Math.min(420, above) });
     };
     place();
     window.addEventListener('resize', place);
@@ -73,7 +73,7 @@ export function Popover({
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
     };
-  }, [open, mobile, width, align]);
+  }, [open, showSheet, width, align]);
 
   useEffect(() => {
     if (!open) return;
@@ -116,7 +116,7 @@ export function Popover({
       </button>
       {open &&
         createPortal(
-          mobile ? (
+          showSheet ? (
             <div
               className="fixed inset-0 z-50 flex flex-col justify-end bg-black/30"
               onClick={(e) => {
@@ -139,7 +139,7 @@ export function Popover({
                 ref={panel}
                 onClick={(e) => e.stopPropagation()}
                 className="fixed z-50 flex flex-col overflow-hidden rounded-lg border border-line bg-white shadow-[0_8px_24px_rgba(0,0,0,0.12)]"
-                style={{ top: pos.top, left: pos.left, width, maxHeight: pos.maxHeight }}
+                style={{ ...pos, width }}
               >
                 {children(close)}
               </div>

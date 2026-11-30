@@ -167,7 +167,7 @@ export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<Id
         kind: 'created',
         from: ideaRef,
       });
-      if (topic) await touch(tx, 'topic', topic.id);
+      if (topic) await touch(tx, 'topic', topic.id, undefined, ctx.actor);
       created.push({ type: 'requirement', id: requirement.id, title: requirement.title, status: 'backlog' });
     }
     if (idea.status !== 'converted') {
@@ -176,7 +176,7 @@ export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<Id
         data: { status: 'converted', ...modifiedBy(ctx.actor) },
       });
     } else {
-      await touch(tx, 'idea', idea.id);
+      await touch(tx, 'idea', idea.id, undefined, ctx.actor);
     }
     await recordEvent(tx, ctx.actor, { type: 'idea', id: idea.id }, {
       kind: 'converted',

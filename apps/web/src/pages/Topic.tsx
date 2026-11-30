@@ -8,11 +8,10 @@ import { useAction, useTopics, useUpdate, useUsers } from '../lib/hooks.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { Page } from '../components/Layout.tsx';
 import { Popover, SelectControl } from '../components/Picker.tsx';
 import { UserPicker } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
-import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
+import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea, UserChip } from '../components/ui.tsx';
 import { RequirementsView } from './lists.tsx';
 import { Board, Gantt } from './Aggregate.tsx';
 import { TeamOverview } from './overview.tsx';
@@ -51,7 +50,7 @@ function TopicView({ topic }: { topic: Topic }) {
   const ref = { id: topic.id, name: topic.name };
 
   return (
-    <Page wide>
+    <>
       <PageHeader
         title={
           <span className="flex items-center gap-2">
@@ -60,9 +59,11 @@ function TopicView({ topic }: { topic: Topic }) {
           </span>
         }
         meta={
-          <span>
-            {topic.owner ? `负责人 ${topic.owner.name}` : '未指定负责人'}
-          </span>
+          topic.owner ? (
+            <span className="inline-flex max-w-full items-center gap-2">
+              负责人 <UserChip user={topic.owner} />
+            </span>
+          ) : '未指定负责人'
         }
         actions={
           <>
@@ -94,7 +95,7 @@ function TopicView({ topic }: { topic: Topic }) {
           </>
         }
       >
-        {topic.description && <p className="mt-2 max-w-3xl text-sm whitespace-pre-wrap text-ink-2">{topic.description}</p>}
+        {topic.description && <p className="mt-2 text-sm whitespace-pre-wrap text-ink-2">{topic.description}</p>}
       </PageHeader>
       {topic.mergedInto && <p className="rounded bg-amber-50 p-3 text-sm">已合并到 <Link className="text-primary-600 underline" to={`/topics/${topic.mergedInto.id}`}>{topic.mergedInto.name}</Link></p>}
       <div>
@@ -120,7 +121,7 @@ function TopicView({ topic }: { topic: Topic }) {
         <p className="mb-3 text-sm">将移动 {allRequirements.data?.requirements ?? '…'} 个需求及独立任务，来源 Topic 将被归档。</p>
         <SelectControl label="选择目标 Topic" value={targetId} onChange={setTargetId} className="w-full justify-between" options={[{ value: '', label: '选择目标 Topic' }, ...(topics.data ?? []).filter(t => t.id !== topic.id).map(t => ({ value: t.id, label: t.name }))]} />
       </Dialog>
-    </Page>
+    </>
   );
 }
 
@@ -128,11 +129,7 @@ function TopicActivity({ topicId }: { topicId: string }) {
   const q = useQuery({ queryKey: ['activity', topicId], queryFn: () => api.get<Comment[]>('/api/activity', { topicId, limit: 100 }) });
   if (q.isLoading) return <Loading />;
   if (q.isError) return <ErrorState error={q.error} />;
-  return (
-    <div className="max-w-3xl">
-      <ActivityFeed items={q.data ?? []} empty="这个 Topic 还没有动态" />
-    </div>
-  );
+  return <ActivityFeed items={q.data ?? []} empty="这个 Topic 还没有动态" />;
 }
 
 function EditTopicDialog({ topic, open, onClose }: { topic: Topic; open: boolean; onClose: () => void }) {

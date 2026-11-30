@@ -2,6 +2,8 @@ node_modules
 **/node_modules
 **/dist
 data
+tmp/
+scripts/build-activity-evidence*.py
 *.sqlite*
 .env.local
 .git

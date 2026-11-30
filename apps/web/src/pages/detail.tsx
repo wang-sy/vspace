@@ -1,3 +1,4 @@
+import { CompactList } from '../components/CompactList.tsx';
 // 详情页共用部件：可编辑标题、描述、阻塞、状态历史、关联、面包屑。
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -171,19 +172,7 @@ export function BlockedBanner({ reason, at, onClear }: { reason: string | null; 
 export function StatusHistory({ items, kind }: { items: StatusPeriod[]; kind: 'requirement' | 'task' }) {
   const labels: Record<string, string> = kind === 'requirement' ? REQUIREMENT_STATUS_LABELS : TASK_STATUS_LABELS;
   if (items.length === 0) return <div className="text-[13px] text-ink-3">暂无记录</div>;
-  return (
-    <ol className="space-y-2">
-      {items.map((p, i) => (
-        <li key={i} className="flex items-center gap-2 text-[13px]">
-          <StatusDot status={p.status} />
-          <span className="w-14 shrink-0 text-ink-2">{labels[p.status] ?? p.status}</span>
-          <span className="truncate text-ink-3" title={fullTime(p.enteredAt)}>
-            {p.durationSeconds === null ? `${relativeTime(p.enteredAt)}进入，当前状态` : `停留 ${duration(p.durationSeconds)}`}
-          </span>
-        </li>
-      ))}
-    </ol>
-  );
+  return <CompactList items={items} render={p => <div className="flex items-center gap-2 text-[13px]"><StatusDot status={p.status}/><span className="w-14 shrink-0 text-ink-2">{labels[p.status] ?? p.status}</span><span className="truncate text-ink-3" title={fullTime(p.enteredAt)}>{p.durationSeconds === null ? `${relativeTime(p.enteredAt)}进入，当前状态` : `停留 ${duration(p.durationSeconds)}`}</span></div>}/>;
 }
 
 export function LinkedNodes({ self, links }: { self: { type: string; id: string }; links: NodeRef[] }) {

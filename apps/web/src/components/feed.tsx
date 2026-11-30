@@ -4,6 +4,8 @@ import type { Comment, NodeRef } from '@vspace/core/contracts';
 import { describeEvent, NODE_TYPE_LABELS, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
 import { Avatar, cx, EmptyState, Time } from './ui.tsx';
 import { Icon } from './Icon.tsx';
+import { FoldList } from './FoldList.tsx';
+import { FOLD_PAGE } from './fold-logic.ts';
 
 export function nodePath(node: { type: string; id: string }): string {
   if (node.type === 'topic') return `/topics/${node.id}`;
@@ -29,6 +31,10 @@ export function mergeSystem(list: Comment[]): Comment[] {
     const prev = out[out.length - 1];
     if (
       prev &&
+      !prev.restrictedSource &&
+      !c.restrictedSource &&
+      !prev.replies.length &&
+      !c.replies.length &&
       c.kind === 'system' &&
       prev.kind === 'system' &&
       prev.node.id === c.node.id &&
@@ -54,8 +60,14 @@ function actorName(c: Comment) {
   return c.actor?.name ?? '系统';
 }
 
+export function RestrictedSourceSummary({ count, id }: { count: number; id?: string }) {
+  if (!count) return null;
+  return <div id={id} className="py-1 text-xs text-ink-3">{count} 条历史导入记录 · 来源受限</div>;
+}
+
 /** 一行系统事件：头像 + 谁 + 做了什么 + 时间。 */
 export function SystemLine({ comment, showNode }: { comment: Comment; showNode?: boolean }) {
+  if (comment.restrictedSource) return <RestrictedSourceSummary count={1}/>;
   if (showNode) {
     const change = comment.event?.kind === 'changed' ? comment.event.changes.find(c => c.field === 'status') : undefined;
     const status = change && comment.node.type === 'requirement' ? REQUIREMENT_STATUS_LABELS[change.to as keyof typeof REQUIREMENT_STATUS_LABELS] : undefined;
@@ -102,9 +114,8 @@ function snippet(text: string, max = 140) {
 /** 动态流：按天分组，系统事件一句话，评论显示摘要，点击跳到原处。 */
 export function ActivityFeed({ items, empty = '暂无动态' }: { items: Comment[]; empty?: string }) {
   if (!items.length) return <EmptyState compact title={empty} />;
-  const merged = mergeSystem(items);
   const groups: { day: string; items: Comment[] }[] = [];
-  for (const c of merged) {
+  for (const c of items) {
     const day = dayLabel(c.createdAt);
     const last = groups[groups.length - 1];
     if (last && last.day === day) last.items.push(c);
@@ -112,32 +123,39 @@ export function ActivityFeed({ items, empty = '暂无动态' }: { items: Comment
   }
   return (
     <div className="space-y-4">
-      {groups.map((g) => (
-        <div key={g.day}>
-          <div className="mb-1 text-[12px] font-medium text-ink-3">{g.day}</div>
-          <div className="rounded-lg border border-line bg-white px-3 py-1.5">
-            {g.items.map((c) =>
-              c.kind === 'system' ? (
-                <SystemLine key={c.id} comment={c} showNode />
-              ) : (
-                <FeedComment key={c.id} comment={c} />
-              ),
-            )}
+      {groups.map((g) => {
+        // Keep imports in sequence while merging adjacent public events.
+        const visible = mergeSystem(g.items).filter(c => !c.restrictedSource);
+        const restrictedCount = g.items.filter(c => c.restrictedSource).length;
+        return (
+          <div key={g.day}>
+            <div className="mb-1 text-[12px] font-medium text-ink-3">{g.day}</div>
+            <div className="rounded-lg border border-line bg-white px-3 py-1.5">
+              <FoldList items={visible} pageSize={FOLD_PAGE} render={(c) =>
+                c.kind === 'system' ? (
+                  <SystemLine key={c.id} comment={c} showNode />
+                ) : (
+                  <FeedComment key={c.id} comment={c} />
+                )
+              }/>
+              <RestrictedSourceSummary count={restrictedCount}/>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
 
 export function FeedComment({ comment }: { comment: Comment }) {
+  if (comment.restrictedSource) return <RestrictedSourceSummary count={1}/>;
   return (
     <div className="flex items-start gap-2 py-1.5 text-[13px]">
       <div className="min-w-0 flex-1">
         <div className="text-ink-2">
           <span className="text-ink-3">{NODE_TYPE_LABELS[comment.node.type]}</span>{' '}
           <NodeLink node={comment.node} className="font-normal" /> 有新评论
-          <span className="text-ink-3"> · {comment.author?.name ?? '已删除用户'}</span>
+          <span className="text-ink-3"> · {comment.author?.name ?? '作者未知'}</span>
           <span className="text-ink-3">
             {' · '}
             <Time iso={comment.createdAt} />

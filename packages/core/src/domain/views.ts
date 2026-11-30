@@ -28,7 +28,9 @@ import {
 import { classifyLink, extractUrls } from '../contracts/links.ts';
 import type { Tx } from '../db.ts';
 import { parseEvent } from './journal.ts';
+import { displayClientName, isRestrictedClient } from './context.ts';
 import { requirementClosedAt } from './closure.ts';
+import { activityPageIds, type BusinessActivity, compareActivity, requirementActivities, taskActivities } from './business-activity.ts';
 import { loadMembers } from './members.ts';
 import { findNodeRefs } from './refs.ts';
 
@@ -81,12 +83,21 @@ const blockedFields = (row: { blocked: boolean; blockedReason: string | null; bl
   blockedAt: row.blocked ? isoOrNull(row.blockedAt) : null,
 });
 
+export async function requirementSummaryPage(tx: Tx, activity: ReadonlyMap<string, BusinessActivity>, offset: number, limit: number) {
+  const ids = activityPageIds(activity, offset, limit);
+  if (!ids.length) return [];
+  const rows = await tx.requirement.findMany({ where: { id: { in: ids } } });
+  return (await toRequirementSummaries(tx, rows, activity)).sort(compareActivity);
+}
+
 export async function toRequirementSummaries(
   tx: Tx,
   rows: Requirement[],
+  knownActivity?: ReadonlyMap<string, BusinessActivity>,
 ): Promise<RequirementSummary[]> {
+  if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
-  const [members, topic, tags, taskGroups, statusEvents] = await Promise.all([
+  const [members, topic, tags, taskGroups, statusEvents, activities] = await Promise.all([
     loadMembers(tx, 'requirement', ids),
     loadTopicRefs(tx, rows.map((r) => r.topicId)),
     loadTags(tx, 'requirement', ids),
@@ -96,6 +107,7 @@ export async function toRequirementSummaries(
       _count: { _all: true },
     }),
     tx.comment.findMany({ where: { nodeType: 'requirement', nodeId: { in: rows.filter((r) => REQUIREMENT_CLOSED.includes(r.status as RequirementStatus)).map((r) => r.id) }, kind: 'system' }, orderBy: { createdAt: 'desc' } }),
+    knownActivity ?? requirementActivities(tx, rows),
   ]);
   const closureEvents = new Map<string, typeof statusEvents>();
   for (const entry of statusEvents) {
@@ -115,6 +127,7 @@ export async function toRequirementSummaries(
   }
   return rows.map((r) => ({
     id: r.id,
+    ...activities.get(r.id),
     title: r.title,
     type: r.type as RequirementType,
     priority: r.priority as Priority,
@@ -137,7 +150,8 @@ export async function toRequirementSummaries(
   }));
 }
 
-export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary[]> {
+export async function toTaskSummaries(tx: Tx, rows: Task[], knownActivity?: ReadonlyMap<string, BusinessActivity>): Promise<TaskSummary[]> {
+  if (!rows.length) return [];
   const requirements = await tx.requirement.findMany({
     where: { id: { in: unique(rows.map((t) => t.requirementId)) } },
     select: { id: true, title: true, status: true, topicId: true },
@@ -145,11 +159,12 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
   const requirementById = new Map(requirements.map((r) => [r.id, r]));
   const effectiveTopicId = (t: Task) =>
     t.requirementId ? (requirementById.get(t.requirementId)?.topicId ?? null) : t.topicId;
-  const [members, topic, tags, statusEvents] = await Promise.all([
+  const [members, topic, tags, statusEvents, activities] = await Promise.all([
     loadMembers(tx, 'task', rows.map((t) => t.id)),
     loadTopicRefs(tx, rows.map(effectiveTopicId)),
     loadTags(tx, 'task', rows.map((t) => t.id)),
     tx.comment.findMany({ where: { nodeType: 'task', nodeId: { in: rows.filter((t) => TASK_CLOSED.includes(t.status as TaskStatus)).map((t) => t.id) }, kind: 'system' } }),
+    knownActivity ?? taskActivities(tx, rows),
   ]);
   const closureEvents = new Map<string, typeof statusEvents>();
   for (const entry of statusEvents) {
@@ -161,6 +176,7 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
     const requirement = t.requirementId ? requirementById.get(t.requirementId) : undefined;
     return {
       id: t.id,
+      ...activities.get(t.id),
       title: t.title,
       type: t.type as TaskType,
       priority: t.priority as Priority,
@@ -299,19 +315,21 @@ export async function toComments(
   });
 
   const views: Comment[] = rows.map((c) => {
-    const urls = c.retracted ? [] : [...new Set([...(JSON.parse(c.links) as string[]), ...extractUrls(c.body)])];
+    const restricted = isRestrictedClient(c.clientName);
+    const urls = c.retracted || restricted ? [] : [...new Set([...(JSON.parse(c.links) as string[]), ...extractUrls(c.body)])];
     return {
       id: c.id,
       node: nodes.get(`${c.nodeType}:${c.nodeId}`) ?? fallbackNode(c),
       parentId: c.parentId,
       kind: c.kind as 'user' | 'system',
-      author: user(c.authorId),
-      actor: user(c.actorId),
+      restrictedSource: restricted,
+      author: restricted ? null : user(c.authorId),
+      actor: restricted ? null : user(c.actorId),
       via: c.via as Via,
-      clientName: c.clientName,
-      body: c.retracted ? '' : c.body,
+      clientName: restricted ? null : displayClientName(c.clientName),
+      body: c.retracted ? '' : restricted ? '历史来源 · 来源受限' : c.body,
       links: urls.map(classifyLink),
-      event: parseEvent(c.event),
+      event: restricted ? null : parseEvent(c.event),
       resolved: c.resolved,
       retracted: c.retracted,
       edited: c.editedAt !== null,
@@ -349,10 +367,12 @@ export async function statusHistory(
   const events = await tx.comment.findMany({
     where: { nodeType: type, nodeId: node.id, kind: 'system' },
     orderBy: { createdAt: 'asc' },
-    select: { event: true, actorId: true, createdAt: true },
+    select: { event: true, actorId: true, createdAt: true, clientName: true, via: true },
   });
+  const importedCreation = events.some(e => isRestrictedClient(e.clientName) && parseEvent(e.event)?.kind === 'created');
   const transitions: { from: string; to: string; at: Date; by: string | null }[] = [];
   for (const e of events) {
+    if (isRestrictedClient(e.clientName)) continue;
     const event = parseEvent(e.event);
     if (event?.kind !== 'changed') continue;
     const change = event.changes.find((c) => c.field === 'status');
@@ -361,7 +381,7 @@ export async function statusHistory(
     }
   }
   const user = await loadUsers(tx, [node.createdById, ...transitions.map((t) => t.by)]);
-  const periods: StatusPeriod[] = [
+  const periods: StatusPeriod[] = importedCreation ? [] : [
     {
       status: transitions[0]?.from ?? node.status,
       enteredAt: iso(node.createdAt),

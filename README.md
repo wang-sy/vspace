@@ -27,7 +27,9 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 把 [.env.example](.env.example) 复制为 `.env.local` 填写（该文件不会提交）。
 
 - `PUBLIC_URL`：服务对外地址。
+- `HOST`：监听地址，默认 `127.0.0.1`；需要对外监听时显式设置为 `0.0.0.0`。
 - `SESSION_SECRET`：生产环境必填。
+- `NOTIFICATIONS_ENABLED=false`：停止通知轮询，保留 Outbox 中待处理记录。
 - 数据库：默认 SQLite；切换 PostgreSQL 设置 `DB_PROVIDER=postgresql` 和 `DATABASE_URL`，再执行 `pnpm db:migrate`。
 
 ### 飞书

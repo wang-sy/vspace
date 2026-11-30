@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 // VSpace 命令行：设备码登录，之后通过 /api/tools 调用与 MCP 相同的工具。只用 Node 内置模块。
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
+import { fileURLToPath } from 'node:url';
 
 const CONFIG = process.env.VSPACE_CONFIG || join(homedir(), '.config', 'vspace', 'config.json');
 
@@ -106,8 +107,9 @@ function printList(title, items) {
   for (const it of items) console.log(line(it));
 }
 
-async function main() {
+export async function main(argv = process.argv.slice(2)) {
   const { values: o, positionals: args } = parseArgs({
+    args: argv,
     allowPositionals: true,
     options: {
       server: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
@@ -210,4 +212,6 @@ async function main() {
   }
 }
 
-main().catch((e) => fail(e?.cause?.code === 'ECONNREFUSED' ? '连不上服务器，请检查地址或服务是否启动' : String(e?.message ?? e)));
+if (process.argv[1] && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((e) => fail(e?.cause?.code === 'ECONNREFUSED' ? '连不上服务器，请检查地址或服务是否启动' : String(e?.message ?? e)));
+}

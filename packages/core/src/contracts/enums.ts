@@ -132,8 +132,8 @@ export const FIELD_LABELS: Record<string, string> = {
 };
 
 export function statusLabel(type: NodeType, status: string): string {
-  if (type === 'requirement') return REQUIREMENT_STATUS_LABELS[status as RequirementStatus] ?? status;
-  if (type === 'task') return TASK_STATUS_LABELS[status as TaskStatus] ?? status;
-  if (type === 'idea') return IDEA_STATUS_LABELS[status as IdeaStatus] ?? status;
+  if (type === 'requirement') return REQUIREMENT_STATUS_LABELS[status as RequirementStatus] ?? '其他状态';
+  if (type === 'task') return TASK_STATUS_LABELS[status as TaskStatus] ?? '其他状态';
+  if (type === 'idea') return IDEA_STATUS_LABELS[status as IdeaStatus] ?? '其他状态';
   return status;
 }

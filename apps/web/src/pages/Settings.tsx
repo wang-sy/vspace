@@ -5,7 +5,6 @@ import { api } from '../lib/api.ts';
 import { useAction, useMe } from '../lib/hooks.ts';
 import { relativeTime } from '../lib/time.ts';
 import { Icon } from '../components/Icon.tsx';
-import { Page } from '../components/Layout.tsx';
 import { fieldButton, Picker } from '../components/Picker.tsx';
 import { toast } from '../components/toast.tsx';
 import { Avatar, Button, Checkbox, EmptyState, Loading, PageHeader, Prop, Section } from '../components/ui.tsx';
@@ -43,7 +42,7 @@ export function SettingsPage() {
   const m = me.data;
 
   return (
-    <Page>
+    <>
       <PageHeader title="设置" />
       <Section title="个人">
         <div className="rounded-lg border border-line bg-white p-4">
@@ -127,6 +126,6 @@ export function SettingsPage() {
           </div>
         )}
       </Section>
-    </Page>
+    </>
   );
 }

@@ -1,11 +1,12 @@
 // 应用外框：左侧导航（想法池、和我相关、各 Topic、未归类），手机上收进抽屉。
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import type { MyItems, UserRef } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction, useMe, useTopics, useUsers } from '../lib/hooks.ts';
 import { Dialog } from './Dialog.tsx';
+import { useMainScroll } from './useMainScroll.ts';
 import { Icon, type IconName } from './Icon.tsx';
 import { Popover } from './Picker.tsx';
 import { UserPicker } from './pickers.tsx';
@@ -20,14 +21,12 @@ function NavItem({
   to,
   icon,
   label,
-  count,
   end,
   muted,
 }: {
   to: string;
   icon: IconName;
   label: string;
-  count?: number;
   end?: boolean;
   muted?: boolean;
 }) {
@@ -44,7 +43,6 @@ function NavItem({
     >
       <Icon name={icon} size={16} className="shrink-0 opacity-80" />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {!!count && <span className="text-[12px] font-normal text-ink-3">{count}</span>}
     </NavLink>
   );
 }
@@ -52,12 +50,10 @@ function NavItem({
 function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
   const me = useMe();
   const topics = useTopics();
-  const mine = useMyItems();
   const quick = useQuickCreate();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const logout = useAction(() => api.post('/auth/logout'));
-  const attention = (mine.data?.toReview.length ?? 0) + (mine.data?.mentions.length ?? 0);
 
   return (
     <div className="flex h-full flex-col bg-canvas">
@@ -85,7 +81,7 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
           <NavItem to="/ideas" icon="idea" label="想法池" />
           <NavItem to="/board" icon="board" label="看板" />
           <NavItem to="/gantt" icon="calendar" label="甘特图" />
-          <NavItem to="/mine" icon="me" label="和我相关" count={attention} />
+          <NavItem to="/mine" icon="me" label="和我相关" />
         </div>
         <div className="mt-5 mb-1 flex items-center px-2">
           <span className="flex-1 text-[12px] font-medium text-ink-3">Topic</span>
@@ -114,6 +110,8 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
       <div className="border-t border-line px-3 py-2">
         <Popover
           width={200}
+          mobileSheet={false}
+          buttonTitle="账户菜单"
           buttonClassName="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-line-2"
           button={
             <>
@@ -201,9 +199,22 @@ function NewTopicDialog({ open, onClose }: { open: boolean; onClose: () => void 
 function Shell({ children }: { children: ReactNode }) {
   const [drawer, setDrawer] = useState(false);
   const [newTopic, setNewTopic] = useState(false);
+  const drawerTrigger = useRef<HTMLButtonElement>(null);
+  const mainScroll = useMainScroll();
   const location = useLocation();
   const quick = useQuickCreate();
-  useEffect(() => setDrawer(false), [location.pathname]);
+  useEffect(() => setDrawer(false), [location.key]);
+  useEffect(() => {
+    if (!drawer) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      setDrawer(false);
+      drawerTrigger.current?.focus();
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [drawer]);
 
   return (
     <div className="flex h-full">
@@ -213,14 +224,14 @@ function Shell({ children }: { children: ReactNode }) {
       {drawer && (
         <div className="fixed inset-0 z-30 md:hidden">
           <div className="absolute inset-0 bg-black/30" onClick={() => setDrawer(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[82%] max-w-72 shadow-xl">
+          <aside id="mobile-navigation" className="absolute inset-y-0 left-0 w-[82%] max-w-72 shadow-xl">
             <Sidebar onNewTopic={() => setNewTopic(true)} />
           </aside>
         </div>
       )}
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-2 border-b border-line px-2 md:hidden">
-          <button type="button" aria-label="打开导航" title="打开导航" onClick={() => setDrawer(true)} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
+          <button ref={drawerTrigger} type="button" aria-label="打开导航" title="打开导航" aria-expanded={drawer} aria-controls={drawer ? 'mobile-navigation' : undefined} onClick={() => setDrawer(true)} className="inline-flex h-9 w-9 items-center justify-center rounded-md text-ink-2 hover:bg-line-2">
             <Icon name="menu" size={20} />
           </button>
           <Link to="/mine" className="flex items-center gap-1.5 text-[15px] font-semibold">
@@ -236,7 +247,9 @@ function Shell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
+        <main ref={mainScroll} className="min-h-0 min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+          <div className="w-full min-w-0 px-3 py-5 sm:px-4 sm:py-7">{children}</div>
+        </main>
       </div>
       <NewTopicDialog open={newTopic} onClose={() => setNewTopic(false)} />
     </div>
@@ -254,9 +267,4 @@ export function AppLayout() {
       </Shell>
     </QuickCreateProvider>
   );
-}
-
-/** 页面内容容器：统一宽度和边距。 */
-export function Page({ children, wide }: { children: ReactNode; wide?: boolean }) {
-  return <div className={cx('mx-auto w-full px-4 py-5 sm:px-8 sm:py-7', wide ? 'max-w-[1160px]' : 'max-w-4xl')}>{children}</div>;
 }

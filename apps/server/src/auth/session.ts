@@ -9,13 +9,14 @@ export const SESSION_COOKIE = 'vspace_session';
 const SESSION_DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 
-export async function startSession(c: AppContext, deps: Deps, userId: string): Promise<void> {
+export async function startSession(c: AppContext, deps: Deps, userId: string, identityExpiry?: Date): Promise<void> {
   const token = randomToken();
+  const expiresAt = new Date(Math.min(Date.now() + SESSION_DAYS * DAY, identityExpiry?.getTime() ?? Infinity));
   await deps.db.session.create({
     data: {
       id: hmac(deps.config.sessionSecret, token),
       userId,
-      expiresAt: new Date(Date.now() + SESSION_DAYS * DAY),
+      expiresAt,
     },
   });
   setCookie(c, SESSION_COOKIE, token, {
@@ -23,7 +24,7 @@ export async function startSession(c: AppContext, deps: Deps, userId: string): P
     sameSite: 'Lax',
     secure: deps.config.publicUrl.startsWith('https://'),
     path: '/',
-    maxAge: SESSION_DAYS * 24 * 60 * 60,
+    maxAge: Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 1000)),
   });
 }
 
@@ -76,18 +77,26 @@ export async function rotateApiToken(deps: Deps, refreshToken: string): Promise<
   return { accessToken, refreshToken: nextRefresh, expiresAt };
 }
 
+function memberScope(deps: Deps) {
+  const kntech = deps.config.kntech;
+  return kntech ? { user: { imUserId: { in: kntech.members.map(m => m.imUserId) } } } : {};
+}
+
 async function actorFromBearer(deps: Deps, token: string): Promise<Actor | null> {
-  const row = await deps.db.apiToken.findUnique({ where: { tokenHash: sha256(token) } });
+  const row = await deps.db.apiToken.findUnique({ where: { tokenHash: sha256(token), ...memberScope(deps) } });
   if (!row || row.revokedAt || (row.expiresAt && row.expiresAt < new Date())) return null;
   if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 5 * 60 * 1000) {
     await deps.db.apiToken.update({ where: { id: row.id }, data: { lastUsedAt: new Date() } });
   }
-  return { userId: row.userId, via: 'agent', clientName: row.clientName };
+  return {
+    userId: row.userId, via: 'agent', clientName: row.clientName,
+    ...(row.id === deps.config.historyImportTokenId ? { historicalImport: true } : {}),
+  };
 }
 
 async function actorFromSession(deps: Deps, token: string): Promise<Actor | null> {
   const session = await deps.db.session.findUnique({
-    where: { id: hmac(deps.config.sessionSecret, token) },
+    where: { id: hmac(deps.config.sessionSecret, token), ...memberScope(deps) },
   });
   if (!session || session.expiresAt < new Date()) return null;
   return { userId: session.userId, via: 'web', clientName: null };

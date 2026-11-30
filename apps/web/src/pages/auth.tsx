@@ -29,20 +29,21 @@ const ERRORS: Record<string, string> = {
 export function LoginPage() {
   const [params] = useSearchParams();
   const next = params.get('next') || '/mine';
-  const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/mine';
+  const safeNext = next.startsWith('/') && !next.startsWith('//') && !/[\\\t\r\n]/.test(next) ? next : '/mine';
   const options = useQuery({
     queryKey: ['auth-options'],
-    queryFn: () => api.get<{ feishu: boolean; devLogin: boolean }>('/api/auth/options'),
+    queryFn: () => api.get<{ feishu: boolean; devLogin: boolean; kntech: boolean }>('/api/auth/options'),
   });
   const [username, setUsername] = useState('');
   const [error, setError] = useState(params.get('error') ? (ERRORS[params.get('error')!] ?? '登录失败，请重试。') : '');
   const [busy, setBusy] = useState(false);
 
-  const devLogin = async () => {
-    if (!username.trim()) return;
+  const login = async (method: 'dev' | 'kntech') => {
+    if (method === 'dev' && !username.trim()) return;
     setBusy(true);
     try {
-      await api.post('/auth/dev-login', { username: username.trim() });
+      if (method === 'kntech') await api.post('/auth/kntech');
+      else await api.post('/auth/dev-login', { username: username.trim() });
       window.location.assign(safeNext);
     } catch (e) {
       setError(errorMessage(e));
@@ -54,15 +55,21 @@ export function LoginPage() {
     <AuthCard title="登录">
       <p className="mb-5 text-sm text-ink-2">团队的想法、需求和任务都在这里。</p>
       {error && <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>}
-      <Button
-        variant="primary"
-        className="h-11 w-full"
-        disabled={options.data ? !options.data.feishu : true}
-        onClick={() => window.location.assign(`/auth/feishu?next=${encodeURIComponent(safeNext)}`)}
-      >
-        使用飞书登录
-      </Button>
-      {options.data && !options.data.feishu && (
+      {options.data?.kntech ? (
+        <Button variant="primary" className="h-11 w-full" disabled={busy} onClick={() => void login('kntech')}>
+          使用企业账号登录
+        </Button>
+      ) : (
+        <Button
+          variant="primary"
+          className="h-11 w-full"
+          disabled={!options.data?.feishu}
+          onClick={() => window.location.assign(`/auth/feishu?next=${encodeURIComponent(safeNext)}`)}
+        >
+          使用飞书登录
+        </Button>
+      )}
+      {options.data && !options.data.feishu && !options.data.kntech && (
         <p className="mt-2 text-[12px] text-ink-3">飞书登录未配置，请联系管理员。</p>
       )}
       {options.data?.devLogin && (
@@ -72,7 +79,7 @@ export function LoginPage() {
             className="flex gap-2"
             onSubmit={(e) => {
               e.preventDefault();
-              void devLogin();
+              void login('dev');
             }}
           >
             <Input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="用户名，例如 alice" aria-label="用户名" />

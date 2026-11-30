@@ -10,7 +10,6 @@ import { CommentStream } from '../components/Comments.tsx';
 import { Dialog } from '../components/Dialog.tsx';
 import { NodeLink } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { Page } from '../components/Layout.tsx';
 import { PriorityPicker, StatusPicker, TagPicker, TopicPicker, TypePicker, UserPicker } from '../components/pickers.tsx';
 import { Button, ErrorState, Input, Loading, Prop, Section, Textarea, UserChip } from '../components/ui.tsx';
 import { Breadcrumb, DetailLayout, EditableTitle, LinkedNodes, SideBlock, TextBlock } from './detail.tsx';
@@ -108,7 +107,7 @@ function IdeaView({ idea }: { idea: IdeaDetail }) {
   );
 
   return (
-    <Page wide>
+    <>
       <DetailLayout header={header} main={main} side={side} />
       <ConvertDialog idea={idea} open={converting} onClose={() => setConverting(false)} />
       <Dialog
@@ -134,7 +133,7 @@ function IdeaView({ idea }: { idea: IdeaDetail }) {
         <p className="mb-2 text-[13px] text-ink-3">{concluding === 'closed' ? '为什么不做了？' : '讨论的结论是什么？'}</p>
         <Textarea autoFocus rows={4} value={conclusion} onChange={(e) => setConclusion(e.target.value)} />
       </Dialog>
-    </Page>
+    </>
   );
 }
 

@@ -5,6 +5,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { HttpError, requireActor, type AppEnv, type Deps } from '../http.ts';
 import { randomToken, sha256, userCode } from './crypto.ts';
+import { verifyKntechMember } from './kntech.ts';
 import { endSession, issueApiToken, startSession } from './session.ts';
 
 const STATE_COOKIE = 'vspace_oauth_state';
@@ -12,21 +13,35 @@ const DEVICE_TTL_SECONDS = 600;
 
 /** 只允许站内相对路径，防止登录后被跳转到外站。 */
 export function safeNext(next: string | undefined | null): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//')) return '/';
+  if (!next || !next.startsWith('/') || next.startsWith('//') || /[\\\t\r\n]/.test(next)) return '/';
   return next;
 }
 
 export function authRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
 
+  const { kntech } = deps.config;
+  const feishu = !kntech && deps.im.canLogin;
+  const devLogin = !kntech && deps.config.devLogin;
   app.get('/api/auth/options', (c) =>
-    c.json({ feishu: deps.im.canLogin, devLogin: deps.config.devLogin }),
+    c.json({ feishu, devLogin, kntech: !!kntech }),
   );
+
+  app.post('/auth/kntech', async (c) => {
+    if (!kntech) throw new HttpError(404, 'not_found', '未配置企业登录');
+    if (c.req.header('origin') !== new URL(deps.config.publicUrl).origin) throw new HttpError(403, 'origin', '请从当前工作区登录。');
+    const member = await verifyKntechMember(kntech, getCookie(c, kntech.cookie));
+    const user = await deps.db.user.findUnique({ where: { imUserId: member.imUserId }, select: { id: true } });
+    if (!user) throw new HttpError(403, 'not_member', '此工作区中尚无对应的团队成员。');
+    await startSession(c, deps, user.id, member.expires);
+    c.header('Cache-Control', 'no-store');
+    return c.json({ ok: true });
+  });
 
   // ---------- 飞书登录 ----------
 
   app.get('/auth/feishu', (c) => {
-    if (!deps.im.canLogin) return c.redirect('/login?error=feishu_unavailable');
+    if (!feishu) return c.redirect('/login?error=feishu_unavailable');
     const state = randomToken(16);
     const next = safeNext(c.req.query('next'));
     setCookie(c, STATE_COOKIE, `${state}|${next}`, {
@@ -40,6 +55,7 @@ export function authRoutes(deps: Deps) {
   });
 
   app.get('/auth/feishu/callback', async (c) => {
+    if (!feishu) return c.redirect('/login?error=feishu_unavailable');
     const saved = getCookie(c, STATE_COOKIE) ?? '';
     deleteCookie(c, STATE_COOKIE, { path: '/' });
     const [state, next] = saved.split('|');
@@ -62,11 +78,16 @@ export function authRoutes(deps: Deps) {
   // ---------- 开发登录 ----------
 
   app.post('/auth/dev-login', async (c) => {
-    if (!deps.config.devLogin) throw new HttpError(404, 'not_found', '未开启开发登录');
+    if (!devLogin) throw new HttpError(404, 'not_found', '未开启开发登录');
     const body = z
       .object({ username: z.string().trim().min(1).max(40) })
       .parse(await c.req.json().catch(() => ({})));
-    const user = await upsertUser(deps.db, { imUserId: `dev_${body.username}`, name: body.username });
+    const imUserId = `dev_${body.username}`;
+    const user = await deps.db.user.upsert({
+      where: { imUserId },
+      create: { imUserId, name: body.username },
+      update: {},
+    });
     await startSession(c, deps, user.id);
     return c.json(await getMe({ db: deps.db, actor: { userId: user.id, via: 'web', clientName: null } }));
   });

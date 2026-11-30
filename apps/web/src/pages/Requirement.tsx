@@ -5,15 +5,14 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { RequirementDetail, RequirementStatus } from '@vspace/core/contracts';
 import { useFinishRequirements } from '../components/FinishRequirement.tsx';
-import { NODE_TYPE_LABELS, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
+import { NODE_TYPE_LABELS, REQUIREMENT_SHIPPING, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useUpdate, type Patch } from '../lib/hooks.ts';
 import { fullTime, relativeTime } from '../lib/time.ts';
 import { CommentStream } from '../components/Comments.tsx';
 import { useReasonDialog } from '../components/Dialog.tsx';
-import { NodeLink } from '../components/feed.tsx';
+import { NodeLink, RestrictedSourceSummary } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
-import { Page } from '../components/Layout.tsx';
 import {
   DatePicker,
   PriorityPicker,
@@ -24,6 +23,8 @@ import {
 } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { TaskList } from '../components/rows.tsx';
+import { CompactList } from '../components/CompactList.tsx';
+import { DETAIL_TASK_PAGE_THRESHOLD } from '../components/Pagination.tsx';
 import { Button, ErrorState, Loading, Prop, Section, UserChip } from '../components/ui.tsx';
 import {
   BlockedBanner,
@@ -53,6 +54,8 @@ function RequirementView({ r }: { r: RequirementDetail }) {
   const quick = useQuickCreate();
   const finishControl = useFinishRequirements();
   const openTasks = r.tasks.filter((t) => !['done', 'cancelled'].includes(t.status)).length;
+  const evidence = r.evidenceSources ?? [];
+  const detailedSources = evidence.filter(source => !source.restricted || source.type !== '历史来源' || source.at);
   const [dismissFinish, setDismissFinish] = useState(false);
 
   const changeStatus = (status: string) => {
@@ -106,10 +109,10 @@ function RequirementView({ r }: { r: RequirementDetail }) {
     <>
       {!dismissFinish && !['done', 'cancelled'].includes(r.status) && r.tasks.length > 0 && openTasks === 0 && <div className="mb-4 rounded bg-amber-50 p-3 text-sm">任务已全部完成，是否完成该需求？ <button className="text-primary-600" onClick={() => finishControl.finish([r.id], 0)}>完成</button> <button onClick={() => setDismissFinish(true)}>还没完</button></div>}
       {r.blocked && <BlockedBanner reason={r.blockedReason} at={r.blockedAt} onClear={() => save({ blocked: false })} />}
-      {r.openTasksAfterShipping > 0 && (
+      {r.openTasksAfterShipping > 0 && REQUIREMENT_SHIPPING.includes(r.status) && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
           <Icon name="alert" size={16} />
-          需求已{REQUIREMENT_STATUS_LABELS[r.status]}，但还有 {r.openTasksAfterShipping} 个任务没完成。
+          需求处于{REQUIREMENT_STATUS_LABELS[r.status]}，但还有 {r.openTasksAfterShipping} 个任务未完成。
         </div>
       )}
       <Section title="描述">
@@ -124,7 +127,7 @@ function RequirementView({ r }: { r: RequirementDetail }) {
           </Button>
         }
       >
-        <TaskList items={r.tasks} showRequirement={false} empty="还没有拆分任务" />
+        <TaskList items={r.tasks} showRequirement={false} empty="还没有拆分任务" paginate={r.tasks.length > DETAIL_TASK_PAGE_THRESHOLD} prioritizeActive />
       </Section>
       <CommentStream type="requirement" id={r.id} />
     </>
@@ -182,6 +185,15 @@ function RequirementView({ r }: { r: RequirementDetail }) {
           <LinkedNodes self={{ type: 'requirement', id: r.id }} links={r.links} />
         </SideBlock>
       )}
+      {evidence.length > 0 && (
+        <SideBlock title="来源列表">
+          {detailedSources.length > 0 && <CompactList items={detailedSources} render={source => (
+            <span className="text-xs text-ink-3">{source.type}{source.at && ` · ${source.at.slice(0, 10)}`}{source.restricted && ' · 来源受限'}</span>
+          )}/>}
+          <RestrictedSourceSummary count={evidence.length - detailedSources.length}/>
+        </SideBlock>
+      )}
+      {(r.evidencedHistory?.length ?? 0) > 0 && <SideBlock title="有证状态历史"><CompactList items={r.evidencedHistory ?? []} render={entry => <span className="text-xs text-ink-3">{entry.at ? entry.at.slice(0, 10) : '时间待核实'} · {REQUIREMENT_STATUS_LABELS[entry.status as RequirementStatus] ?? entry.status} · {entry.actorKind === 'manual' ? '人工操作' : '来源受限'}</span>}/></SideBlock>}
       <SideBlock title="状态记录">
         <StatusHistory items={r.statusHistory} kind="requirement" />
       </SideBlock>
@@ -194,11 +206,11 @@ function RequirementView({ r }: { r: RequirementDetail }) {
   );
 
   return (
-    <Page wide>
+    <>
       <DetailLayout header={header} main={main} side={side} />
       {reasonDialog}
       {block.dialog}
-    </Page>
+    </>
   );
 }
 

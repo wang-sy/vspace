@@ -3,8 +3,8 @@ import type { MemberRef } from '@vspace/core/contracts';
 // 和我相关：待我验收、我在做的、我负责的需求、阻塞、@我、我提的想法；另有团队概况。
 import { useSearchParams } from 'react-router-dom';
 import { useMe } from '../lib/hooks.ts';
-import { FeedComment } from '../components/feed.tsx';
-import { Page, useMyItems } from '../components/Layout.tsx';
+import { ActivityFeed } from '../components/feed.tsx';
+import { useMyItems } from '../components/Layout.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { BlockedList, IdeaList, RequirementList, TaskList } from '../components/rows.tsx';
 import { Button, EmptyState, ErrorState, Loading, PageHeader, Section, Tabs } from '../components/ui.tsx';
@@ -33,7 +33,7 @@ export function MinePage() {
     d && !d.toReview.length && !d.doingTasks.length && !d.ownedRequirements.length && !blocked.length && !d.mentions.length && !d.ideas.length;
 
   return (
-    <Page wide={tab === 'team'}>
+    <>
       <PageHeader title={tab === 'me' ? `${greeting()}，${me.data?.name ?? ''}` : '团队进展'} meta={tab === 'me' ? '需要你处理的事都在这里。' : '所有 Topic 里正在推进的工作。'} />
       <div>
         <Tabs
@@ -61,39 +61,35 @@ export function MinePage() {
       ) : (
         <>
           {review.length > 0 && (
-            <Section title="待我验收" count={review.length}>
+            <Section title="待我验收">
               <TaskList items={review} userId={me.data?.id} />
             </Section>
           )}
           {blocked.length > 0 && (
-            <Section title={<span className="text-red-700">阻塞中</span>} count={blocked.length}>
+            <Section title={<span className="text-red-700">阻塞中</span>}>
               <BlockedList items={blocked} userId={me.data?.id} />
             </Section>
           )}
           {d.mentions.length > 0 && (
-            <Section title="@ 我的" count={d.mentions.length}>
-              <div className="space-y-2">
-                {d.mentions.map((c) => (
-                  <FeedComment key={c.id} comment={c} />
-                ))}
-              </div>
+            <Section title="@ 我的">
+              <ActivityFeed items={d.mentions}/>
             </Section>
           )}
           <div className="flex items-center gap-2 text-sm">我的职责：<SelectControl label="我的职责" value={duty} onChange={setDuty} options={[{value:'all',label:'全部'},{value:'owner',label:'负责 / 执行'},{value:'reviewer',label:'验收'},{value:'member',label:'关联'}]}/></div>
-          <Section title="与我相关的任务" count={tasks.length}>
+          <Section title="与我相关的任务">
             <TaskList items={tasks} userId={me.data?.id} empty="没有进行中的任务" />
           </Section>
-          <Section title="与我相关的需求" count={requirements.length}>
+          <Section title="与我相关的需求">
             <RequirementList items={requirements} userId={me.data?.id} empty="没有相关需求" />
           </Section>
           {d.ideas.length > 0 && (
-            <Section title="我提的想法" count={d.ideas.length}>
+            <Section title="我提的想法">
               <IdeaList items={d.ideas} />
             </Section>
           )}
         </>
       )}
-    </Page>
+    </>
   );
 }
 

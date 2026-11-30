@@ -34,6 +34,22 @@ export function createApp(deps: Deps) {
     await next();
   });
 
+  app.get('/api/avatars/:file', async (c) => {
+    const file = c.req.param('file');
+    if (!/^[0-9a-f]{64}\.webp$/.test(file)) return c.notFound();
+    try {
+      const image = await readFile(join(deps.config.avatarDir, file));
+      return c.body(new Uint8Array(image), 200, {
+        'Content-Type': 'image/webp',
+        'Cache-Control': 'private, max-age=86400',
+        'X-Content-Type-Options': 'nosniff',
+      });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') return c.notFound();
+      throw err;
+    }
+  });
+
   // CLI 通过同一张工具表调用全部能力。
   app.get('/api/tools', (c) => {
     ctxOf(c, deps.db);

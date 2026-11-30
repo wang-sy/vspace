@@ -76,6 +76,7 @@ interface IMAdapter {
 |---|---|
 | `DB_DRIVER` | `postgresql` / `sqlite`（默认 sqlite） |
 | `DATABASE_URL` | 连接串；SQLite 时为文件路径 |
+| `HOST` | 监听地址，默认 `127.0.0.1`；显式设置 `0.0.0.0` 可监听所有网卡 |
 | `PUBLIC_URL` | 服务对外地址，用于 OAuth 回调和消息里的链接 |
 | `SESSION_SECRET` | session 签名密钥 |
 | `FEISHU_APP_ID` / `FEISHU_APP_SECRET` | 飞书自建应用凭证 |

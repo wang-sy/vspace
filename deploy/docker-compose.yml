@@ -10,6 +10,7 @@ services:
       NODE_ENV: production
       DB_PROVIDER: postgresql
       AUTH_DEV_LOGIN: 'false'
+      HOST: 0.0.0.0
     ports:
       - '8787:8787'
     depends_on:

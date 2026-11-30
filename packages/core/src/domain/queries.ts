@@ -23,11 +23,13 @@ import type {
   SearchInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
-import type { Ctx } from './context.ts';
+import { isRestrictedClient, type Ctx } from './context.ts';
 import { parseEvent } from './journal.ts';
+import { activityPageIds, activityRowSelect, businessActivities, compareActivity } from './business-activity.ts';
 import { getNodeRef, resolveTopic, resolveUser } from './refs.ts';
 import {
   iso,
+  requirementSummaryPage,
   loadUsers,
   toComments,
   toIdeaSummaries,
@@ -57,15 +59,16 @@ async function topicScope(tx: Tx, topicId: string) {
 
 const DAY = 24 * 3600 * 1000;
 
-function dateInZone(date: Date, timezone: string): string {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
-  catch { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
+function calendarFormatter(timezone: string) {
+  const options = { year: 'numeric', month: '2-digit', day: '2-digit' } as const;
+  try { return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: timezone }); }
+  catch { return new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'Asia/Shanghai' }); }
 }
 async function timezoneFor(ctx: Ctx): Promise<string> {
   const user = await ctx.db.user.findUnique({ where: { id: ctx.actor.userId }, select: { timezone: true } });
   return user?.timezone || 'Asia/Shanghai';
 }
-async function todayFor(ctx: Ctx): Promise<string> { return dateInZone(new Date(), await timezoneFor(ctx)); }
+async function todayFor(ctx: Ctx): Promise<string> { return calendarFormatter(await timezoneFor(ctx)).format(new Date()); }
 function addDays(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 }
@@ -169,7 +172,7 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
   if (tasks.some((t) => !t.topic) && !byTopic.has('')) byTopic.set('', []);
   const topicRefs = new Map(topicRows.map((t) => [t.id, { id: t.id, name: t.name }]));
   return {
-    ...buildProgress(requirements),
+    ...buildProgress(requirements.sort(compareActivity)),
     followUpTasks: tasks,
     topics: [...byTopic.entries()].map(([id, items]) => { const { total, done, statusCounts } = buildProgress(items, id || null); return { topic: items[0]?.topic ?? topicRefs.get(id) ?? null, total, done, statusCounts }; }),
     ...(input.groupBy === 'member' ? { people: [...people.values()].sort((a, b) => a.user.name.localeCompare(b.user.name)) } : {}),
@@ -262,6 +265,7 @@ export async function history(ctx: Ctx, input: HistoryInput): Promise<HistoryEnt
   const user = await loadUsers(ctx.db, rows.map((r) => r.actorId));
   const entries: HistoryEntry[] = [];
   for (const row of rows) {
+    if (isRestrictedClient(row.clientName)) continue;
     const event = parseEvent(row.event);
     if (!event) continue;
     if (input.field) {
@@ -292,31 +296,28 @@ export async function search(ctx: Ctx, input: SearchInput): Promise<SearchResult
   const db = ctx.db;
   const q = input.query;
   const take = input.limit ?? 20;
+  const skip = input.offset ?? 0;
   const text = (field: string) => ({ [field]: { contains: q } });
   const [topics, ideas, requirements, tasks] = await Promise.all([
-    db.topic.findMany({ where: { OR: [text('name'), text('description')] }, take }),
+    db.topic.findMany({ where: { OR: [text('name'), text('description')] }, orderBy: { id: 'asc' }, take, skip }),
     db.idea.findMany({
       where: { OR: [text('title'), text('description'), text('conclusion')] },
-      orderBy: { lastActivityAt: 'desc' },
-      take,
+      orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
+      take, skip,
     }),
-    db.requirement.findMany({
-      where: { OR: [text('title'), text('description')] },
-      orderBy: { lastActivityAt: 'desc' },
-      take,
-    }),
-    db.task.findMany({
-      where: { OR: [text('title'), text('description')] },
-      orderBy: { lastActivityAt: 'desc' },
-      take,
-    }),
+    db.requirement.findMany({ where: { OR: [text('title'), text('description')] }, select: activityRowSelect }),
+    db.task.findMany({ where: { OR: [text('title'), text('description')] }, select: activityRowSelect }),
   ]);
-  return {
-    topics: await toTopics(db, topics),
-    ideas: await toIdeaSummaries(db, ideas),
-    requirements: await toRequirementSummaries(db, requirements),
-    tasks: await toTaskSummaries(db, tasks),
-  };
+  const activity = await businessActivities(db, skip < requirements.length ? requirements : [], skip < tasks.length ? tasks : []);
+  const taskIds = activityPageIds(activity.tasks, skip, take);
+  const [topicResults, ideaResults, reqResults, taskRows] = await Promise.all([
+    toTopics(db, topics),
+    toIdeaSummaries(db, ideas),
+    requirementSummaryPage(db, activity.requirements, skip, take),
+    taskIds.length ? db.task.findMany({ where: { id: { in: taskIds } } }) : [],
+  ]);
+  const taskResults = await toTaskSummaries(db, taskRows, activity.tasks);
+  return { topics: topicResults, ideas: ideaResults, requirements: reqResults, tasks: taskResults.sort(compareActivity) };
 }
 
 export async function listUsers(ctx: Ctx, input: ListUsersInput = {}): Promise<UserRef[]> {
@@ -330,12 +331,17 @@ export async function listUsers(ctx: Ctx, input: ListUsersInput = {}): Promise<U
 /** 批量读取跨 Topic 视图。筛选在组装后应用，成员和任务计数均为批量查询。 */
 export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
   const [timezone, member, topics] = await Promise.all([timezoneFor(ctx), input.memberId ? resolveUser(ctx.db, input.memberId) : null, Promise.all((input.topicIds ?? []).map(async (ref) => ref === 'none' ? ref : (await resolveTopic(ctx.db, ref)).id))]);
-  const today = dateInZone(new Date(), timezone);
+  const formatter = calendarFormatter(timezone);
+  const today = formatter.format(new Date());
   const [rr, tr] = await Promise.all([
     ctx.db.requirement.findMany({ orderBy: { lastActivityAt: 'desc' } }),
     input.includeTasks ? ctx.db.task.findMany({ orderBy: { lastActivityAt: 'desc' } }) : Promise.resolve([]),
   ]);
-  const [rs, ts] = await Promise.all([toRequirementSummaries(ctx.db, rr), toTaskSummaries(ctx.db, tr)]);
+  const activity = await businessActivities(ctx.db, rr, tr, input.includeActivityDates ? formatter : undefined);
+  const [rs, ts] = await Promise.all([
+    toRequirementSummaries(ctx.db, rr, activity.requirements),
+    toTaskSummaries(ctx.db, tr, activity.tasks),
+  ]);
   const requirements = rs.map((r, i) => ({ ...r, actualStartAt: rr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: rr[i]!.actualDoneAt?.toISOString() ?? null }));
   const tasks = ts.map((t, i) => ({ ...t, actualStartAt: tr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: tr[i]!.actualDoneAt?.toISOString() ?? null }));
   const matches = (item: (typeof requirements)[number] | (typeof tasks)[number]) => {
@@ -352,9 +358,9 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
       (!input.overdue || (!!item.dueDate && item.dueDate < today && !closed)) &&
       (!input.blocked || item.blocked) && (!input.unfinished || !closed) &&
       (!input.query || item.title.toLocaleLowerCase().includes(input.query.toLocaleLowerCase())) &&
-      (!input.from || (end.length > 10 ? dateInZone(new Date(end), timezone) : end) >= input.from) && (!input.to || (start.length > 10 ? dateInZone(new Date(start), timezone) : start) <= input.to);
+      (!input.from || (end.length > 10 ? formatter.format(new Date(end)) : end) >= input.from) && (!input.to || (start.length > 10 ? formatter.format(new Date(start)) : start) <= input.to);
   };
-  return { requirements: requirements.filter(matches), tasks: tasks.filter(matches) };
+  return { requirements: requirements.filter(matches).sort(compareActivity), tasks: tasks.filter(matches).sort(compareActivity) };
 }
 
 export async function boardSummary(ctx: Ctx, input: AggregateInput = {}) {

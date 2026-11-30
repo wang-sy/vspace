@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import * as core from '@vspace/core';
 import { createTestDb } from '@vspace/core/testing';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { NoopAdapter } from '../src/im/adapter.ts';
-import { processOutbox } from '../src/notify/worker.ts';
+import { issueApiToken } from '../src/auth/session.ts';
+import { sha256 } from '../src/auth/crypto.ts';
+import { processOutbox, startWorker } from '../src/notify/worker.ts';
 import { planDelivery } from '../src/notify/rules.ts';
 
 type App = ReturnType<typeof createApp>;
@@ -14,6 +19,24 @@ let db: core.Db;
 let app: App;
 let im: NoopAdapter;
 const config = loadConfig({ PUBLIC_URL: 'http://vspace.test', AUTH_DEV_LOGIN: 'true' });
+
+it('默认仅监听本机，允许显式指定监听地址', () => {
+  expect(loadConfig({}).host).toBe('127.0.0.1');
+  expect(loadConfig({ HOST: '0.0.0.0' }).host).toBe('0.0.0.0');
+});
+
+it('关闭通知时不启动轮询，也不消费待处理 Outbox', async () => {
+  const before = await db.outbox.count({ where: { status: 'pending' } });
+  const timer = vi.spyOn(globalThis, 'setTimeout');
+  try {
+    const stop = startWorker({ db, im, publicUrl: config.publicUrl, enabled: false });
+    expect(timer).not.toHaveBeenCalled();
+    stop();
+    expect(await db.outbox.count({ where: { status: 'pending' } })).toBe(before);
+  } finally {
+    timer.mockRestore();
+  }
+});
 
 beforeAll(async () => {
   db = await createTestDb();
@@ -43,6 +66,87 @@ function json(cookieOrToken: string, body?: unknown, method = body === undefined
   };
 }
 
+it('only signed-in members can read cached avatars by their exact content address', async () => {
+  const avatarDir = await mkdtemp(join(tmpdir(), 'vspace-avatars-'));
+  try {
+    const image = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA', 'base64');
+    const file = createHash('sha256').update(image).digest('hex') + '.webp';
+    await writeFile(join(avatarDir, file), image);
+    const local = createApp({ db, im, config: { ...config, avatarDir } });
+    const path = '/api/avatars/' + file;
+    expect((await local.request(path)).status).toBe(401);
+    const auth = json(await login('头像验收'));
+    const res = await local.request(path, auth);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/webp');
+    expect(res.headers.get('cache-control')).toContain('private');
+    expect(Buffer.from(await res.arrayBuffer())).toEqual(image);
+    expect((await local.request('/api/avatars/' + '0'.repeat(64) + '.webp', auth)).status).toBe(404);
+    expect((await local.request('/api/avatars/secrets.txt', auth)).status).toBe(404);
+  } finally {
+    await rm(avatarDir, { recursive: true, force: true });
+  }
+});
+
+it('existing dev login preserves the entire user and only creates a session', async () => {
+  const user = await db.user.create({ data: { imUserId: 'dev_existing-check', name: '原资料', email: 'existing@example.test', avatarUrl: 'https://example.test/avatar', tenantKey: 'tenant' } });
+  const counts = await Promise.all([db.user.count(), db.session.count(), db.outbox.count(), db.comment.count()]);
+  await login('existing-check');
+  expect(await db.user.findUniqueOrThrow({ where: { id: user.id } })).toEqual(user);
+  expect(await Promise.all([db.user.count(), db.session.count(), db.outbox.count(), db.comment.count()])).toEqual([counts[0], counts[1]! + 1, counts[2], counts[3]]);
+  const session = await db.session.findFirstOrThrow({ where: { userId: user.id } });
+  expect(session.userId).toBe(user.id);
+});
+
+it('同名普通和专用凭据有独立的审计、通知和来源读取语义', async () => {
+  vi.stubEnv('NOTIFICATIONS_ENABLED', 'true');
+  try {
+    const user = await core.upsertUser(db, { imUserId: 'test_import_auth', name: '来源测试' });
+    const actor = { userId: user.id, via: 'web' as const, clientName: null };
+    const req = await core.createRequirement({ db, actor }, { title: '合成来源边界' });
+    const node = { type: 'requirement', id: req.id };
+    const issue = () => issueApiToken({ db, config, im }, { userId: user.id, kind: 'cli', clientName: 'Copywriter 历史导入' });
+    const regular = (await issue()).accessToken;
+    const importer = (await issue()).accessToken;
+    const row = await db.apiToken.findUniqueOrThrow({ where: { tokenHash: sha256(importer) } });
+    const local = createApp({ db, im, config: { ...config, historyImportTokenId: row.id } });
+    for (const [token, trusted] of [[regular, false], [importer, true]] as const) {
+      const response = await local.request('/api/comments', json(token, { node, body: '合成评论' }));
+      expect(response.ok).toBe(true);
+      const comment = await response.json() as core.Comment;
+      expect(comment.restrictedSource).toBe(trusted);
+      expect(comment.body).toBe(trusted ? '历史来源 · 来源受限' : '合成评论');
+      expect(comment.clientName).toBe(trusted ? null : 'Copywriter 历史导入');
+      const outbox = await db.outbox.findFirstOrThrow({ where: { commentId: comment.id } });
+      expect(outbox.status).toBe(trusted ? 'skipped' : 'pending');
+    }
+    const edit = await local.request('/api/requirements/' + req.id, json(regular, { status: 'planned' }, 'PATCH'));
+    expect(edit.ok).toBe(true);
+    const updated = await edit.json() as core.RequirementDetail;
+    expect(updated.statusHistory.map(period => period.status)).toEqual(['backlog', 'planned']);
+    const legacy = await db.comment.create({ data: {
+      nodeType: node.type, nodeId: req.id, kind: 'system', via: 'agent', clientName: '历史导入',
+      event: JSON.stringify({ kind: 'changed', changes: [{ field: 'description', from: '', to: 'synthetic-private-field' }] }),
+    } });
+    expect(await planDelivery(db, legacy, config.publicUrl)).toEqual({ direct: [], chats: [] });
+    const rest = await local.request('/api/history?type=requirement&id=' + req.id, json(regular));
+    expect(rest.status).toBe(200);
+    const history = await rest.text();
+    expect(history).toContain('created');
+    expect(history).not.toContain('synthetic-private-field');
+    const mcp = await local.request('/mcp', {
+      ...json(regular, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_history', arguments: { node } } }),
+      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + regular },
+    });
+    expect(mcp.status).toBe(200);
+    const result = await mcp.text();
+    expect(result).toContain('created');
+    expect(result).not.toContain('synthetic-private-field');
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 describe('REST', () => {
   it('requires login', async () => {
     const res = await app.request('/api/topics');
@@ -53,10 +157,10 @@ describe('REST', () => {
   it('匿名业务接口统一返回 401', async () => {
     const routes: [string, string][] = [
       ['GET', '/api/member-roles'], ['GET', '/api/me'], ['PATCH', '/api/me'], ['GET', '/api/me/items'],
-      ...['users', 'topics', 'overview', 'aggregate', 'activity', 'search', 'ideas', 'requirements', 'tasks', 'tags', 'comments', 'history', 'tools', 'tokens'].map((x): [string, string] => ['GET', `/api/${x}`]),
-      ...['topics', 'ideas', 'requirements', 'tasks', 'members/change', 'links', 'links/remove', 'tags', 'tags/merge', 'comments', 'tools/missing', 'oauth/decision'].map((x): [string, string] => ['POST', `/api/${x}`]),
+      ...['users', 'topics', 'overview', 'aggregate', 'activity', 'search', 'ideas', 'requirements', 'cleanup-candidates', 'tasks', 'tags', 'comments', 'history', 'tools', 'tokens'].map((x): [string, string] => ['GET', `/api/${x}`]),
+      ...['topics', 'topics/merge', 'ideas', 'requirements', 'requirements/finish', 'requirements/example/confirm-active', 'tasks', 'members/change', 'links', 'links/remove', 'tags', 'tags/merge', 'comments', 'tools/missing', 'oauth/decision'].map((x): [string, string] => ['POST', `/api/${x}`]),
       ...['topics', 'ideas', 'requirements', 'tasks', 'tags', 'comments'].map((x): [string, string] => ['PATCH', `/api/${x}/example`]),
-      ...['topics/example', 'ideas/example', 'requirements/example', 'tasks/example', 'tags/example/history', 'tags/example/items', 'comments/example', 'comments/example/versions', 'device/example', 'oauth/client'].map((x): [string, string] => ['GET', `/api/${x}`]),
+      ...['topics/example', 'topics/example/merge-preview', 'ideas/example', 'requirements/example', 'tasks/example', 'tags/example/history', 'tags/example/items', 'comments/example', 'comments/example/versions', 'device/example', 'oauth/client'].map((x): [string, string] => ['GET', `/api/${x}`]),
       ...['ideas/example/convert', 'comments/example/retract', 'comments/example/resolve', 'device/example/approve', 'device/example/deny'].map((x): [string, string] => ['POST', `/api/${x}`]),
       ['DELETE', '/api/tokens/example'],
     ];

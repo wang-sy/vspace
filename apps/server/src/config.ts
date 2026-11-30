@@ -1,12 +1,18 @@
 // 服务端配置，全部来自环境变量。缺省值适合本机开发。
 
+import { fileURLToPath } from 'node:url';
+import { loadKntechConfig, type KntechConfig } from './auth/kntech.ts';
+
 export interface Config {
+  kntech: KntechConfig | null;
+  host: string;
   port: number;
   publicUrl: string;
   sessionSecret: string;
   /** 开发用的免密登录；生产环境必须关闭。 */
   devLogin: boolean;
   notificationsEnabled: boolean;
+  historyImportTokenId: string | null;
   feishu: {
     appId: string;
     appSecret: string;
@@ -15,6 +21,7 @@ export interface Config {
   } | null;
   /** 网页构建产物目录；不存在时只提供 API。 */
   webDist: string | null;
+  avatarDir: string;
 }
 
 function bool(value: string | undefined, fallback: boolean): boolean {
@@ -43,12 +50,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
         }
       : null;
   return {
+    kntech: loadKntechConfig(env, publicUrl),
+    host: env.HOST || '127.0.0.1',
     port,
     publicUrl,
     sessionSecret: sessionSecret || 'vspace-dev-secret',
     devLogin,
     notificationsEnabled: bool(env.NOTIFICATIONS_ENABLED, true),
+    historyImportTokenId: env.VSPACE_HISTORY_IMPORT_TOKEN_ID || null,
     feishu,
     webDist: env.WEB_DIST ?? null,
+    avatarDir: env.VSPACE_AVATAR_DIR || fileURLToPath(new URL('../../../data/avatars', import.meta.url)),
   };
 }
