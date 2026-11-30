@@ -1,3 +1,4 @@
+import { Members, memberPayload } from '../components/Members.tsx';
 // 需求详情：完整页面。左侧描述、任务和讨论，右侧属性。
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -18,8 +19,6 @@ import {
   TagPicker,
   TopicPicker,
   TypePicker,
-  UserPicker,
-  UsersPicker,
 } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { TaskList } from '../components/rows.tsx';
@@ -123,6 +122,9 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const side = (
     <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <SideBlock title="成员">
+        <Members type="requirement" value={r.members} onChange={(members) => save({ members: memberPayload(members) })} />
+      </SideBlock>
       <SideBlock>
         <Prop label="状态">
           <StatusPicker type="requirement" value={r.status} onChange={changeStatus} />
@@ -135,12 +137,6 @@ function RequirementView({ r }: { r: RequirementDetail }) {
         </Prop>
         <Prop label="Topic">
           <TopicPicker value={r.topic} onChange={(topicId) => save({ topicId })} />
-        </Prop>
-        <Prop label="负责人">
-          <UserPicker value={r.owner} onChange={(ownerId) => save({ ownerId })} />
-        </Prop>
-        <Prop label="参与人">
-          <UsersPicker value={r.participants} onChange={(participantIds) => save({ participantIds })} />
         </Prop>
         <Prop label="标签">
           <TagPicker value={r.tags} onChange={(tags) => save({ tags })} />

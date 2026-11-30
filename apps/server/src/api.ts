@@ -51,6 +51,10 @@ export function apiRoutes(deps: Deps) {
   app.get('/me', async (c) => c.json(await core.getMe(ctx(c))));
   app.patch('/me', async (c) => c.json(await core.updateSettings(ctx(c), await body(c, core.updateSettingsInput))));
   app.get('/me/items', async (c) => c.json(await core.myItems(ctx(c))));
+  app.get('/member-roles', async (c) => {
+    const rows = await deps.db.member.findMany({ where: { role: { not: null } }, select: { role: true }, distinct: ['role'] });
+    return c.json(rows.flatMap((r) => r.role ? [r.role] : []));
+  });
   app.get('/users', async (c) => c.json(await core.listUsers(ctx(c), parseQuery(c, core.listUsersInput))));
 
   // ---------- Topic ----------
@@ -94,6 +98,11 @@ export function apiRoutes(deps: Deps) {
   app.post('/tasks', async (c) => c.json(await core.createTask(ctx(c), await body(c, core.createTaskInput)), 201));
   app.get('/tasks/:id', async (c) => c.json(await core.getTask(ctx(c), c.req.param('id'))));
   app.patch('/tasks/:id', async (c) => c.json(await core.updateTask(ctx(c), await bodyWithId(c, core.updateTaskInput))));
+
+  app.post('/members/change', async (c) => {
+    await core.changeMember(ctx(c), await body(c, core.changeMemberInput));
+    return c.json({ ok: true });
+  });
 
   // ---------- 关联 ----------
   app.post('/links', async (c) => {

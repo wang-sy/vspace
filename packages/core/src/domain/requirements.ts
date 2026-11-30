@@ -21,10 +21,7 @@ import { linkedNodes } from './links.ts';
 import {
   findNodeRefs,
   namedTopic,
-  namedUser,
-  namedUsers,
   resolveOptionalTopic,
-  resolveOptionalUser,
   resolveTagsForFilter,
   resolveTagsForWrite,
   resolveUser,
@@ -32,6 +29,7 @@ import {
   resolveTopic,
 } from './refs.ts';
 import { cancelTask } from './tasks.ts';
+import { legacyMembers, replaceMembers } from './members.ts';
 import { tagFilterIds } from './tags.ts';
 import {
   iso,
@@ -53,7 +51,7 @@ export async function listRequirements(
   else if (!input.includeClosed) where.status = { notIn: [...REQUIREMENT_CLOSED] };
   if (input.type?.length) where.type = { in: input.type };
   if (input.priority?.length) where.priority = { in: input.priority };
-  if (input.ownerId) where.ownerId = (await resolveUser(ctx.db, input.ownerId)).id;
+
   if (input.blocked !== undefined) where.blocked = input.blocked;
   if (input.query) where.title = { contains: input.query };
   if (input.dueBefore || input.dueAfter) {
@@ -65,10 +63,16 @@ export async function listRequirements(
   if (input.createdAfter) where.createdAt = { gte: new Date(input.createdAfter) };
 
   const idFilters: string[][] = [];
-  if (input.participantId) {
-    const user = await resolveUser(ctx.db, input.participantId);
-    const rows = await ctx.db.requirementParticipant.findMany({ where: { userId: user.id } });
-    idFilters.push(rows.map((r) => r.requirementId));
+  for (const [ref, duty] of [[input.ownerId, 'owner'], [input.participantId, 'member']] as const) {
+    if (!ref) continue;
+    const user = await resolveUser(ctx.db, ref);
+    const rows = await ctx.db.member.findMany({ where: { nodeType: 'requirement', userId: user.id, duty } });
+    idFilters.push(rows.map((r) => r.nodeId));
+  }
+  if (input.memberId || input.role) {
+    const userId = input.memberId ? (await resolveUser(ctx.db, input.memberId)).id : undefined;
+    const members = await ctx.db.member.findMany({ where: { nodeType: 'requirement', userId, role: input.role } });
+    idFilters.push(members.map((m) => m.nodeId));
   }
   if (input.tags?.length) {
     const tagIds = await resolveTagsForFilter(ctx.db, input.tags);
@@ -93,22 +97,20 @@ export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementD
   const [summary] = await toRequirementSummaries(db, [row]);
   if (!summary) throw notFound('需求');
 
-  const [taskRows, participants, sources, links, history, user] = await Promise.all([
+  const [taskRows, sources, links, history, user] = await Promise.all([
     db.task.findMany({ where: { requirementId: id }, orderBy: { createdAt: 'asc' } }),
-    db.requirementParticipant.findMany({ where: { requirementId: id } }),
     db.requirementSourceIdea.findMany({ where: { requirementId: id } }),
     linkedNodes(db, { type: 'requirement', id }),
     statusHistory(db, 'requirement', row),
     loadUsers(db, [row.createdById]),
   ]);
-  const participantUsers = await loadUsers(db, participants.map((p) => p.userId));
   const sourceRefs = await findNodeRefs(db, sources.map((s) => ({ type: 'idea', id: s.ideaId })));
   const openTasks = taskRows.filter((t) => !isTaskClosed(t.status)).length;
 
   return {
     ...summary,
     description: row.description,
-    participants: participants.flatMap((p) => participantUsers(p.userId) ?? []),
+    participants: summary.members.filter((m) => m.duty === 'member').map((m) => m.user),
     chatId: row.chatId,
     pausedFrom: row.pausedFrom as RequirementStatus | null,
     actualStartAt: isoOrNull(row.actualStartAt),
@@ -129,10 +131,7 @@ export async function createRequirement(
   input: CreateRequirementInput,
 ): Promise<RequirementDetail> {
   const id = await ctx.db.$transaction(async (tx) => {
-    const [topic, owner] = await Promise.all([
-      resolveOptionalTopic(tx, input.topicId),
-      resolveOptionalUser(tx, input.ownerId),
-    ]);
+    const topic = await resolveOptionalTopic(tx, input.topicId);
     const status = input.status ?? 'backlog';
     const now = new Date();
     const requirement = await tx.requirement.create({
@@ -143,7 +142,6 @@ export async function createRequirement(
         type: input.type ?? 'product',
         priority: input.priority ?? 'P2',
         status,
-        ownerId: owner?.id ?? null,
         chatId: input.chatId ?? null,
         plannedStartDate: input.plannedStartDate ?? null,
         dueDate: input.dueDate ?? null,
@@ -152,7 +150,10 @@ export async function createRequirement(
         ...createdBy(ctx.actor),
       },
     });
-    await setParticipants(tx, requirement.id, input.participantIds ?? []);
+    await replaceMembers(tx, 'requirement', requirement.id, input.members ?? [
+      ...(input.ownerId ? [{ user: input.ownerId, duty: 'owner' as const }] : []),
+      ...(input.participantIds ?? []).map((user) => ({ user, duty: 'member' as const })),
+    ]);
     if (input.tags?.length) {
       await replaceTags(tx, 'requirement', requirement.id, await resolveTagsForWrite(tx, ctx.actor, input.tags));
     }
@@ -166,21 +167,6 @@ export async function createRequirement(
     return requirement.id;
   });
   return getRequirement(ctx, id);
-}
-
-async function setParticipants(tx: Tx, requirementId: string, refs: string[]) {
-  const ids: string[] = [];
-  for (const ref of refs) {
-    const user = await resolveUser(tx, ref);
-    if (!ids.includes(user.id)) ids.push(user.id);
-  }
-  await tx.requirementParticipant.deleteMany({ where: { requirementId } });
-  if (ids.length) {
-    await tx.requirementParticipant.createMany({
-      data: ids.map((userId) => ({ requirementId, userId })),
-    });
-  }
-  return ids;
 }
 
 /** 状态变化附带的字段：实际开始、实际完成、暂停前状态。 */
@@ -233,20 +219,13 @@ export async function updateRequirement(
       changes.add('topic', await namedTopic(tx, current.topicId), topic);
       data.topicId = topic?.id ?? null;
     }
-    if (input.ownerId !== undefined) {
-      const owner = await resolveOptionalUser(tx, input.ownerId);
-      changes.add('owner', await namedUser(tx, current.ownerId), owner);
-      data.ownerId = owner?.id ?? null;
-    }
-    if (input.participantIds !== undefined) {
-      const before = await tx.requirementParticipant.findMany({ where: { requirementId: current.id } });
-      const after = await setParticipants(tx, current.id, input.participantIds);
-      changes.add(
-        'participants',
-        await namedUsers(tx, before.map((p) => p.userId)),
-        await namedUsers(tx, after),
-      );
-    }
+    const memberDiff = input.members !== undefined
+      ? await replaceMembers(tx, 'requirement', current.id, input.members)
+      : await legacyMembers(tx, 'requirement', current.id, {
+          ...(input.ownerId !== undefined ? { owner: input.ownerId ? [input.ownerId] : [] } : {}),
+          ...(input.participantIds !== undefined ? { member: input.participantIds } : {}),
+        });
+    if (memberDiff) changes.add('members', memberDiff.from, memberDiff.to);
     if (input.tags !== undefined) {
       const tags = await resolveTagsForWrite(tx, ctx.actor, input.tags);
       const diff = await replaceTags(tx, 'requirement', current.id, tags);

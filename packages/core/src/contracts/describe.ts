@@ -60,6 +60,8 @@ export function describeChange(change: FieldChange, nodeType: NodeType): string 
     case 'assignee':
     case 'reviewer':
       return isNamed(to) ? `把${label}设为 ${to.name}` : `移除了${label}`;
+    case 'members':
+      return `更新了成员：${plain(field, from, nodeType)} → ${plain(field, to, nodeType)}`;
     case 'participants':
     case 'tags': {
       const before = namedList(from);

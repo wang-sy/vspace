@@ -24,11 +24,11 @@ interface NodeInfo {
   id: string;
   title: string;
   /** 负责人：需求负责人、任务执行人、Topic 负责人、想法提出人。 */
-  ownerId: string | null;
+  ownerIds: string[];
   participantIds: string[];
-  reviewerId: string | null;
+  reviewerIds: string[];
   /** 任务所属需求的负责人；没有需求时是 Topic 负责人。 */
-  upstreamOwnerId: string | null;
+  upstreamOwnerIds: string[];
   chatId: string | null;
 }
 
@@ -43,16 +43,16 @@ async function loadNode(db: Db, type: NodeType, id: string): Promise<NodeInfo | 
   if (type === 'requirement') {
     const r = await db.requirement.findUnique({ where: { id } });
     if (!r) return null;
-    const participants = await db.requirementParticipant.findMany({ where: { requirementId: id } });
+    const members = await db.member.findMany({ where: { nodeType: 'requirement', nodeId: id } });
     const topic = r.topicId ? await db.topic.findUnique({ where: { id: r.topicId } }) : null;
     return {
       type,
       id,
       title: r.title,
-      ownerId: r.ownerId,
-      participantIds: participants.map((p) => p.userId),
-      reviewerId: null,
-      upstreamOwnerId: null,
+      ownerIds: members.filter((m) => m.duty === 'owner').map((m) => m.userId),
+      participantIds: members.filter((m) => m.duty === 'member').map((m) => m.userId),
+      reviewerIds: [],
+      upstreamOwnerIds: [],
       chatId: r.chatId ?? topic?.chatId ?? null,
     };
   }
@@ -60,16 +60,18 @@ async function loadNode(db: Db, type: NodeType, id: string): Promise<NodeInfo | 
     const t = await db.task.findUnique({ where: { id } });
     if (!t) return null;
     const req = t.requirementId ? await db.requirement.findUnique({ where: { id: t.requirementId } }) : null;
+    const members = await db.member.findMany({ where: { nodeType: 'task', nodeId: id } });
+    const upstream = req ? await db.member.findMany({ where: { nodeType: 'requirement', nodeId: req.id, duty: 'owner' } }) : [];
     const topicId = req ? req.topicId : t.topicId;
     const topic = topicId ? await db.topic.findUnique({ where: { id: topicId } }) : null;
     return {
       type,
       id,
       title: t.title,
-      ownerId: t.assigneeId,
-      participantIds: [],
-      reviewerId: t.reviewerId,
-      upstreamOwnerId: req ? req.ownerId : (topic?.ownerId ?? null),
+      ownerIds: members.filter((m) => m.duty === 'owner').map((m) => m.userId),
+      participantIds: members.filter((m) => m.duty === 'member').map((m) => m.userId),
+      reviewerIds: members.filter((m) => m.duty === 'reviewer').map((m) => m.userId),
+      upstreamOwnerIds: req ? upstream.map((m) => m.userId) : topic?.ownerId ? [topic.ownerId] : [],
       chatId: req?.chatId ?? topic?.chatId ?? null,
     };
   }
@@ -80,10 +82,10 @@ async function loadNode(db: Db, type: NodeType, id: string): Promise<NodeInfo | 
       type,
       id,
       title: t.name,
-      ownerId: t.ownerId,
+      ownerIds: t.ownerId ? [t.ownerId] : [],
       participantIds: [],
-      reviewerId: null,
-      upstreamOwnerId: null,
+      reviewerIds: [],
+      upstreamOwnerIds: [],
       chatId: t.chatId,
     };
   }
@@ -93,10 +95,10 @@ async function loadNode(db: Db, type: NodeType, id: string): Promise<NodeInfo | 
     type,
     id,
     title: idea.title,
-    ownerId: idea.proposerId,
+    ownerIds: idea.proposerId ? [idea.proposerId] : [],
     participantIds: [],
-    reviewerId: null,
-    upstreamOwnerId: null,
+    reviewerIds: [],
+    upstreamOwnerIds: [],
     chatId: null,
   };
 }
@@ -137,16 +139,26 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
 
   // 2. 系统事件。新建时直接指定的执行人、负责人、参与人，等同于一次指派。
   if (event?.kind === 'created') {
-    if (node.type === 'task') add(node.ownerId, `${who} 把${where}交给了你`);
+    if (node.type === 'task') {
+      for (const id of node.ownerIds) add(id, `${who} 把${where}交给了你`);
+      for (const id of [...node.reviewerIds, ...node.participantIds]) add(id, `${who} 把你加入${where}`);
+    }
     if (node.type === 'requirement') {
-      add(node.ownerId, `${who} 让你负责${where}`);
+      for (const id of node.ownerIds) add(id, `${who} 让你负责${where}`);
       for (const id of node.participantIds) add(id, `${who} 把你加为${where}的参与人`);
     }
   }
   if (event?.kind === 'changed') {
     for (const change of event.changes) {
       if (change.field === 'status' && change.to === 'to_review' && node.type === 'task') {
-        add(node.reviewerId ?? node.upstreamOwnerId, `${where}等你验收`);
+        for (const id of node.reviewerIds.length ? node.reviewerIds : node.upstreamOwnerIds) add(id, `${where}等你验收`);
+      }
+      if (change.field === 'members') {
+        const before = new Set(userIds(change.from).map((id) => id.split(':')[0]));
+        for (const entry of userIds(change.to)) {
+          const id = entry.split(':')[0];
+          if (id && !before.has(id)) add(id, `${who} 把你加入${where}`);
+        }
       }
       if (change.field === 'assignee') add(userId(change.to), `${who} 把${where}交给了你`);
       if (change.field === 'participants') {
@@ -155,8 +167,8 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
       }
       if (change.field === 'blocked' && change.to) {
         const title = `${where}被阻塞了`;
-        add(node.ownerId, title);
-        if (node.type === 'task') add(node.upstreamOwnerId, title);
+        for (const id of node.ownerIds) add(id, title);
+        if (node.type === 'task') for (const id of node.upstreamOwnerIds) add(id, title);
       }
     }
   }
@@ -170,7 +182,7 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
     for (const r of replies) add(r.authorId, title);
   } else if (comment.kind === 'user') {
     // 4. 我负责或执行的节点上的新顶层评论
-    add(node.ownerId, `${who} 评论了${where}`);
+    for (const id of node.ownerIds) add(id, `${who} 评论了${where}`);
   }
 
   // 5. 节点绑定了群：状态变化同步到群里。

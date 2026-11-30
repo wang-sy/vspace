@@ -1,3 +1,4 @@
+import { MemberAvatars } from '../components/Members.tsx';
 // 需求 / 任务列表视图（含筛选、列表 / 看板），Topic 页和未归类页共用。
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -20,7 +21,7 @@ import { Icon } from '../components/Icon.tsx';
 import { filterButton, Picker } from '../components/Picker.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { RequirementList, TaskList } from '../components/rows.tsx';
-import { Avatar, BlockedMark, Button, Checkbox, cx, EmptyState, ErrorState, Loading, PriorityMark, Segmented, StatusDot } from '../components/ui.tsx';
+import { BlockedMark, Button, Checkbox, cx, EmptyState, ErrorState, Loading, PriorityMark, Segmented, StatusDot } from '../components/ui.tsx';
 
 function MultiFilter({
   label,
@@ -66,6 +67,7 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
   const [type, setType] = useState<string[]>([]);
   const [priority, setPriority] = useState<string[]>([]);
   const [owner, setOwner] = useState<string[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
   const [blocked, setBlocked] = useState(false);
   const [closed, setClosed] = useState(false);
   const userOptions = useUserOptions();
@@ -80,10 +82,11 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
       (!status.length || status.includes(r.status)) &&
       (!type.length || type.includes(r.type)) &&
       (!priority.length || priority.includes(r.priority)) &&
-      (!owner.length || (r.owner && owner.includes(r.owner.id))) &&
+      (!owner.length || r.members.some((m) => owner.includes(m.user.id))) &&
+      (!roles.length || r.members.some((m) => m.role && roles.includes(m.role))) &&
       (!blocked || r.blocked),
   );
-  const filtered = status.length + type.length + priority.length + owner.length > 0 || blocked;
+  const filtered = status.length + type.length + priority.length + owner.length + roles.length > 0 || blocked;
 
   return (
     <div>
@@ -91,7 +94,8 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
         <MultiFilter label="状态" value={status} onChange={setStatus} options={REQUIREMENT_STATUSES.map((s) => ({ value: s, label: REQUIREMENT_STATUS_LABELS[s] }))} />
         <MultiFilter label="类型" value={type} onChange={setType} options={REQUIREMENT_TYPES.map((s) => ({ value: s, label: REQUIREMENT_TYPE_LABELS[s] }))} />
         <MultiFilter label="优先级" value={priority} onChange={setPriority} options={PRIORITIES.map((s) => ({ value: s, label: PRIORITY_LABELS[s] }))} />
-        <MultiFilter label="负责人" value={owner} onChange={setOwner} options={userOptions} />
+        <MultiFilter label="成员" value={owner} onChange={setOwner} options={userOptions} />
+        <MultiFilter label="角色" value={roles} onChange={setRoles} options={[...new Set((q.data ?? []).flatMap((r) => r.members.flatMap((m) => m.role ? [m.role] : [])))].map((role) => ({ value: role, label: role }))} />
         <Checkbox checked={blocked} onChange={setBlocked} label="只看阻塞" />
         {view === 'list' && <Checkbox checked={closed} onChange={setClosed} label="含已结束" />}
         <div className="ml-auto flex items-center gap-2">
@@ -156,7 +160,7 @@ function Board({ items }: { items: RequirementSummary[] }) {
                       {r.taskCounts.total > 0 && <span>{r.taskCounts.done}/{r.taskCounts.total}</span>}
                       {r.dueDate && <span>{shortDate(r.dueDate)}</span>}
                       <span className="ml-auto">
-                        <Avatar user={r.owner} size={18} />
+                        <MemberAvatars members={r.members} />
                       </span>
                     </div>
                   </Link>
@@ -175,6 +179,7 @@ export function TasksView({ topic }: { topic: TopicRef | null }) {
   const [scope, setScope] = useState<'direct' | 'all'>('all');
   const [status, setStatus] = useState<string[]>([]);
   const [assignee, setAssignee] = useState<string[]>([]);
+  const [roles, setRoles] = useState<string[]>([]);
   const [closed, setClosed] = useState(false);
   const userOptions = useUserOptions();
   const quick = useQuickCreate();
@@ -188,7 +193,7 @@ export function TasksView({ topic }: { topic: TopicRef | null }) {
       }),
   });
   const items = (q.data ?? []).filter(
-    (t) => (!status.length || status.includes(t.status)) && (!assignee.length || (t.assignee && assignee.includes(t.assignee.id))),
+    (t) => (!status.length || status.includes(t.status)) && (!assignee.length || t.members.some((m) => assignee.includes(m.user.id))) && (!roles.length || t.members.some((m) => m.role && roles.includes(m.role))),
   );
   return (
     <div>
@@ -204,7 +209,8 @@ export function TasksView({ topic }: { topic: TopicRef | null }) {
           />
         )}
         <MultiFilter label="状态" value={status} onChange={setStatus} options={TASK_STATUSES.map((s) => ({ value: s, label: TASK_STATUS_LABELS[s] }))} />
-        <MultiFilter label="执行人" value={assignee} onChange={setAssignee} options={userOptions} />
+        <MultiFilter label="成员" value={assignee} onChange={setAssignee} options={userOptions} />
+        <MultiFilter label="角色" value={roles} onChange={setRoles} options={[...new Set((q.data ?? []).flatMap((t) => t.members.flatMap((m) => m.role ? [m.role] : [])))].map((role) => ({ value: role, label: role }))} />
         <Checkbox checked={closed} onChange={setClosed} label="含已结束" />
       </div>
       {q.isLoading ? (
@@ -215,7 +221,7 @@ export function TasksView({ topic }: { topic: TopicRef | null }) {
         <TaskList
           items={items}
           empty={
-            status.length || assignee.length ? (
+            status.length || assignee.length || roles.length ? (
               <EmptyState compact icon="search" title="没有符合筛选条件的任务" />
             ) : (
               <EmptyState

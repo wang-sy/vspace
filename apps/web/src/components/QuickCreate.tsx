@@ -1,11 +1,12 @@
+import { Members, memberPayload } from './Members.tsx';
 // 快速新建：想法 / 需求 / 任务。只填标题即可，其余字段可选。
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { NodeRef, Priority, TagRef, TopicRef, UserRef } from '@vspace/core/contracts';
+import type { NodeRef, Priority, TagRef, TopicRef, MemberRef } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
-import { useAction, useTopics, useUsers } from '../lib/hooks.ts';
+import { useAction, useTopics } from '../lib/hooks.ts';
 import { Dialog } from './Dialog.tsx';
-import { DatePicker, PriorityPicker, RequirementPicker, TagPicker, TopicPicker, TypePicker, UserPicker } from './pickers.tsx';
+import { DatePicker, PriorityPicker, RequirementPicker, TagPicker, TopicPicker, TypePicker } from './pickers.tsx';
 import { Button, Input, Prop, Segmented, Textarea } from './ui.tsx';
 
 export type CreateKind = 'idea' | 'requirement' | 'task';
@@ -43,7 +44,6 @@ function CreateDialog({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const users = useUsers();
   const topics = useTopics();
   const [kind, setKind] = useState(initialKind);
   const [title, setTitle] = useState('');
@@ -52,7 +52,7 @@ function CreateDialog({
   const [requirement, setRequirement] = useState<NodeRef | null>(defaults.requirement ?? null);
   const [priority, setPriority] = useState<Priority>('P2');
   const [type, setType] = useState<string>(kind === 'task' ? 'task' : 'product');
-  const [person, setPerson] = useState<UserRef | null>(null);
+  const [members, setMembers] = useState<MemberRef[]>([]);
   const [tags, setTags] = useState<string[]>([]);
   const [due, setDue] = useState<string | null>(null);
 
@@ -67,7 +67,7 @@ function CreateDialog({
           topicId: topic?.id ?? null,
           priority,
           type,
-          ownerId: person?.id ?? null,
+          members: memberPayload(members),
           dueDate: due,
         }),
       };
@@ -79,7 +79,7 @@ function CreateDialog({
         topicId: requirement ? undefined : (topic?.id ?? null),
         priority,
         type: type === 'bug' ? 'bug' : 'task',
-        assigneeId: person?.id ?? null,
+        members: memberPayload(members),
         dueDate: due,
       }),
     };
@@ -93,7 +93,6 @@ function CreateDialog({
   };
 
   const tagRefs: TagRef[] = tags.map((name) => ({ id: name, name, color: null }));
-  const userName = (id: string | null) => users.data?.find((u) => u.id === id) ?? null;
   const topicRef = (id: string | null) => {
     const t = topics.data?.find((x) => x.id === id);
     return t ? { id: t.id, name: t.name } : null;
@@ -122,6 +121,7 @@ function CreateDialog({
           value={kind}
           onChange={(k) => {
             setKind(k);
+            setMembers([]);
             setType(k === 'task' ? 'task' : 'product');
           }}
           options={[
@@ -167,8 +167,8 @@ function CreateDialog({
             <Prop label="优先级">
               <PriorityPicker value={priority} onChange={setPriority} />
             </Prop>
-            <Prop label={kind === 'task' ? '执行人' : '负责人'}>
-              <UserPicker value={person} onChange={(id) => setPerson(userName(id))} />
+            <Prop label="成员">
+              <Members type={kind} value={members} onChange={setMembers} />
             </Prop>
             <Prop label={kind === 'task' ? '计划完成' : '预计上线'}>
               <DatePicker value={due} onChange={setDue} />

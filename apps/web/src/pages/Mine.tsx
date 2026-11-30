@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { MemberRef } from '@vspace/core/contracts';
 // 和我相关：待我验收、我在做的、我负责的需求、阻塞、@我、我提的想法；另有团队概况。
 import { useSearchParams } from 'react-router-dom';
 import { useMe } from '../lib/hooks.ts';
@@ -15,12 +17,17 @@ function greeting() {
 
 export function MinePage() {
   const [params, setParams] = useSearchParams();
+  const [duty, setDuty] = useState('all');
   const tab = params.get('tab') === 'team' ? 'team' : 'me';
   const me = useMe();
   const q = useMyItems();
   const quick = useQuickCreate();
   const d = q.data;
-  const blocked = d ? [...d.blocked.requirements, ...d.blocked.tasks] : [];
+  const matchesDuty = (members: MemberRef[]) => duty === 'all' || members.some((m) => m.user.id === me.data?.id && m.duty === duty);
+  const tasks = d?.doingTasks.filter((item) => matchesDuty(item.members)) ?? [];
+  const requirements = d?.ownedRequirements.filter((item) => matchesDuty(item.members)) ?? [];
+  const review = d?.toReview.filter((item) => matchesDuty(item.members)) ?? [];
+  const blocked = d ? [...d.blocked.requirements, ...d.blocked.tasks].filter((item) => matchesDuty(item.members)) : [];
   const nothing =
     d && !d.toReview.length && !d.doingTasks.length && !d.ownedRequirements.length && !blocked.length && !d.mentions.length && !d.ideas.length;
 
@@ -52,9 +59,9 @@ export function MinePage() {
         />
       ) : (
         <>
-          {d.toReview.length > 0 && (
-            <Section title="待我验收" count={d.toReview.length}>
-              <TaskList items={d.toReview} />
+          {review.length > 0 && (
+            <Section title="待我验收" count={review.length}>
+              <TaskList items={review} />
             </Section>
           )}
           {blocked.length > 0 && (
@@ -71,11 +78,14 @@ export function MinePage() {
               </div>
             </Section>
           )}
-          <Section title="我在做的任务" count={d.doingTasks.length}>
-            <TaskList items={d.doingTasks} empty="没有进行中的任务" />
+          <label className="text-sm">我的职责： <select value={duty} onChange={(e) => setDuty(e.target.value)} className="rounded border border-line p-1"><option value="all">全部</option><option value="owner">负责 / 执行</option><option value="reviewer">验收</option><option value="member">关联</option></select></label>
+          <Section title="与我相关的任务" count={tasks.length}>
+            <TaskList items={tasks} empty="没有进行中的任务" />
+            <MemberDuties items={tasks} userId={me.data?.id} type="task" />
           </Section>
-          <Section title="我负责的需求" count={d.ownedRequirements.length}>
-            <RequirementList items={d.ownedRequirements} empty="没有负责中的需求" />
+          <Section title="与我相关的需求" count={requirements.length}>
+            <RequirementList items={requirements} empty="没有相关需求" />
+            <MemberDuties items={requirements} userId={me.data?.id} type="requirement" />
           </Section>
           {d.ideas.length > 0 && (
             <Section title="我提的想法" count={d.ideas.length}>
@@ -86,4 +96,8 @@ export function MinePage() {
       )}
     </Page>
   );
+}
+
+function MemberDuties({ items, userId, type }: { items: { id: string; title: string; members: MemberRef[] }[]; userId?: string; type: 'task' | 'requirement' }) {
+  return <div className="mt-2 space-y-1 text-xs text-ink-3">{items.map((item) => <div key={item.id}>{item.title}：{item.members.filter((m) => m.user.id === userId).map((m) => `${m.duty === 'owner' ? (type === 'task' ? '执行人' : '负责人') : m.duty === 'reviewer' ? '验收人' : '关联人'}${m.role ? ` · ${m.role}` : ''}`).join('、')}</div>)}</div>;
 }

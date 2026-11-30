@@ -150,6 +150,20 @@ model RequirementParticipant {
   @@id([requirementId, userId])
 }
 
+// 同一个人可能同时执行和验收同一任务，因此职责是唯一键的一部分。
+model Member {
+  nodeType  String
+  nodeId    String
+  userId    String
+  duty      String
+  role      String?
+  createdAt DateTime @default(now())
+
+  @@id([nodeType, nodeId, userId, duty])
+  @@index([userId, nodeType, duty])
+  @@index([nodeType, nodeId])
+}
+
 model RequirementSourceIdea {
   requirementId String
   ideaId        String

@@ -90,18 +90,16 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
     return created;
   };
   for (const r of requirements) {
-    if (!r.owner) continue;
-    if (['in_progress', 'reviewing', 'ready', 'rolling_out'].includes(r.status)) {
-      personOf(r.owner).requirements.push(r);
+    for (const owner of r.owners) {
+      if (['in_progress', 'reviewing', 'ready', 'rolling_out'].includes(r.status)) personOf(owner).requirements.push(r);
+      if (r.blocked) personOf(owner).blockedCount += 1;
     }
-    if (r.blocked) personOf(r.owner).blockedCount += 1;
   }
   for (const t of tasks) {
-    if (!t.assignee) continue;
-    if (['in_progress', 'to_review', 'reviewing'].includes(t.status)) {
-      personOf(t.assignee).tasks.push(t);
+    for (const assignee of t.assignees) {
+      if (['in_progress', 'to_review', 'reviewing'].includes(t.status)) personOf(assignee).tasks.push(t);
+      if (t.blocked) personOf(assignee).blockedCount += 1;
     }
-    if (t.blocked) personOf(t.assignee).blockedCount += 1;
   }
 
   const horizon = addDays(14);
@@ -145,25 +143,14 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
 export async function myItems(ctx: Ctx): Promise<MyItems> {
   const db = ctx.db;
   const me = ctx.actor.userId;
-  const openTask = { status: { notIn: [...TASK_CLOSED] } };
+  const memberships = await db.member.findMany({ where: { userId: me } });
+  const ids = (type: string, duty?: string) => memberships.filter((m) => m.nodeType === type && (!duty || m.duty === duty)).map((m) => m.nodeId);
   const [toReview, doing, owned, blockedTasks, ideas] = await Promise.all([
-    db.task.findMany({
-      where: { reviewerId: me, status: { in: ['to_review', 'reviewing'] } },
-      orderBy: { lastActivityAt: 'desc' },
-    }),
-    db.task.findMany({
-      where: { assigneeId: me, status: { in: ['todo', 'in_progress', 'to_review', 'reviewing'] } },
-      orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }],
-    }),
-    db.requirement.findMany({
-      where: { ownerId: me, status: { notIn: [...REQUIREMENT_CLOSED] } },
-      orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }],
-    }),
-    db.task.findMany({ where: { assigneeId: me, blocked: true, ...openTask } }),
-    db.idea.findMany({
-      where: { proposerId: me, status: { notIn: [...IDEA_CLOSED] } },
-      orderBy: { lastActivityAt: 'desc' },
-    }),
+    db.task.findMany({ where: { id: { in: ids('task', 'reviewer') }, status: { in: ['to_review', 'reviewing'] } }, orderBy: { lastActivityAt: 'desc' } }),
+    db.task.findMany({ where: { id: { in: ids('task') }, status: { notIn: [...TASK_CLOSED] } }, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
+    db.requirement.findMany({ where: { id: { in: ids('requirement') }, status: { notIn: [...REQUIREMENT_CLOSED] } }, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
+    db.task.findMany({ where: { id: { in: ids('task') }, blocked: true, status: { notIn: [...TASK_CLOSED] } } }),
+    db.idea.findMany({ where: { proposerId: me, status: { notIn: [...IDEA_CLOSED] } }, orderBy: { lastActivityAt: 'desc' } }),
   ]);
 
   return {

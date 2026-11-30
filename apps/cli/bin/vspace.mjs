@@ -18,6 +18,8 @@ const HELP = `用法：vspace <命令> [参数]
   idea add <标题> [--desc 描述]
   req add <标题> [--topic T] [--owner 用户ID] [--priority P1]
   task add <标题> [--req 需求ID] [--topic T] [--assignee 用户ID]
+  member <add|remove|update> <req|task> <节点ID> <用户> --duty owner|reviewer|member [--role 角色] [--new-duty 职责]
+  新建时可重复 --member 用户:职责:角色 以指定多个成员
   status <req|task> <ID> <状态>   例如 vspace status task t_123 done
   comment <类型> <ID> <内容>
   tools                       列出全部工具
@@ -109,6 +111,7 @@ async function main() {
     options: {
       server: { type: 'string' }, json: { type: 'boolean' }, help: { type: 'boolean', short: 'h' },
       topic: { type: 'string' }, req: { type: 'string' }, owner: { type: 'string' }, assignee: { type: 'string' },
+      member: { type: 'string', multiple: true }, duty: { type: 'string' }, role: { type: 'string' }, 'new-duty': { type: 'string' },
       priority: { type: 'string' }, desc: { type: 'string' }, mine: { type: 'boolean' }, all: { type: 'boolean' },
     },
   });
@@ -125,6 +128,11 @@ async function main() {
   const meId = async () => (await request(cfg, 'GET', '/api/me')).id;
 
   switch (cmd) {
+    case 'member': {
+      const [type, id, user] = rest;
+      if (!['add', 'remove', 'update'].includes(sub) || !['req', 'task'].includes(type) || !id || !user || !o.duty) fail('用法：member <add|remove|update> <req|task> <节点ID> <用户> --duty 职责');
+      return out(await call(cfg, 'change_member', { action: sub, node: { type: type === 'req' ? 'requirement' : 'task', id }, user, duty: o.duty, role: o.role, newDuty: o['new-duty'] }));
+    }
     case 'whoami': {
       const me = await request(cfg, 'GET', '/api/me');
       return out(me, () => console.log(`${me.name}  ${cfg.server}`));
@@ -155,7 +163,8 @@ async function main() {
       if (sub !== 'add' || !rest[0]) fail(HELP);
       const title = rest.join(' ');
       const name = { idea: 'create_idea', req: 'create_requirement', task: 'create_task' }[cmd];
-      const input = { title, description: o.desc, topicId: o.topic, requirementId: o.req, ownerId: o.owner, assigneeId: o.assignee, priority: o.priority };
+      const members = o.member?.map((entry) => { const [user, duty, role] = entry.split(':'); return { user, duty, role }; });
+      const input = { title, description: o.desc, topicId: o.topic, requirementId: o.req, ownerId: o.owner, assigneeId: o.assignee, priority: o.priority, members };
       if (cmd === 'idea') for (const k of ['topicId', 'requirementId', 'ownerId', 'assigneeId', 'priority']) delete input[k];
       if (cmd === 'req') for (const k of ['requirementId', 'assigneeId']) delete input[k];
       if (cmd === 'task') delete input.ownerId;

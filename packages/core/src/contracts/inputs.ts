@@ -32,6 +32,14 @@ export type NodeRefInput = z.infer<typeof nodeRefInput>;
 /** 列表过滤里的"无"：查没有 Topic 或没有需求的条目。 */
 const noneOr = (schema: z.ZodString) => z.union([z.literal('none'), schema]);
 
+export const MEMBER_ROLES = ['产品', '设计', '前端', '后端', '客户端', '算法', '数据', '测试', '运营', '项目管理'] as const;
+export const memberInput = z.object({
+  user: userRef,
+  duty: z.enum(['owner', 'reviewer', 'member']).describe('owner：负责人/执行人；reviewer：验收人（仅任务）；member：关联人'),
+  role: z.string().trim().max(20).nullable().optional().describe('职能角色，自由填写，最多 20 字'),
+});
+export type MemberInput = z.infer<typeof memberInput>;
+
 // ---------- Topic ----------
 
 export const createTopicInput = z.object({
@@ -95,6 +103,7 @@ export const listIdeasInput = z.object({
 // ---------- 需求 ----------
 
 const requirementFields = {
+  members: z.array(memberInput).max(100).optional().describe("成员整体替换"),
   description: markdown.optional(),
   topicId: z.string().nullable().optional().describe('Topic ID 或名称；null 表示未归类'),
   type: z.enum(REQUIREMENT_TYPES).optional(),
@@ -135,6 +144,8 @@ export const listRequirementsInput = z.object({
   priority: z.array(z.enum(PRIORITIES)).optional(),
   ownerId: userRef.optional(),
   participantId: userRef.optional(),
+  memberId: userRef.optional(),
+  role: z.string().trim().max(20).optional(),
   tags: z.array(z.string()).optional(),
   blocked: z.boolean().optional(),
   dueBefore: z.string().optional(),
@@ -148,6 +159,7 @@ export const listRequirementsInput = z.object({
 // ---------- 任务 ----------
 
 const taskFields = {
+  members: z.array(memberInput).max(100).optional().describe("成员整体替换"),
   description: markdown.optional(),
   requirementId: id.nullable().optional().describe('所属需求；填写后 Topic 跟随需求'),
   topicId: z
@@ -187,6 +199,8 @@ export const listTasksInput = z.object({
   directOnly: z.boolean().optional().describe('配合 topicId：只看直接挂在 Topic 下的任务'),
   assigneeId: userRef.optional(),
   reviewerId: userRef.optional(),
+  memberId: userRef.optional(),
+  role: z.string().trim().max(20).optional(),
   status: z.array(z.enum(TASK_STATUSES)).optional(),
   type: z.array(z.enum(TASK_TYPES)).optional(),
   priority: z.array(z.enum(PRIORITIES)).optional(),
@@ -300,3 +314,12 @@ export type ActivityInput = z.infer<typeof activityInput>;
 export type SearchInput = z.infer<typeof searchInput>;
 export type ListUsersInput = z.infer<typeof listUsersInput>;
 export type UpdateSettingsInput = z.infer<typeof updateSettingsInput>;
+
+export const changeMemberInput = z.object({
+  node: z.object({ type: z.enum(['requirement', 'task']), id }),
+  user: userRef,
+  duty: memberInput.shape.duty,
+  action: z.enum(['add', 'remove', 'update']),
+  newDuty: memberInput.shape.duty.optional(),
+  role: memberInput.shape.role,
+});

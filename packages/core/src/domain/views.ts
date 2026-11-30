@@ -28,6 +28,7 @@ import {
 import { classifyLink, extractUrls } from '../contracts/links.ts';
 import type { Tx } from '../db.ts';
 import { parseEvent } from './journal.ts';
+import { loadMembers } from './members.ts';
 import { findNodeRefs } from './refs.ts';
 
 export const iso = (date: Date) => date.toISOString();
@@ -84,8 +85,8 @@ export async function toRequirementSummaries(
   rows: Requirement[],
 ): Promise<RequirementSummary[]> {
   const ids = rows.map((r) => r.id);
-  const [user, topic, tags, taskGroups] = await Promise.all([
-    loadUsers(tx, rows.map((r) => r.ownerId)),
+  const [members, topic, tags, taskGroups] = await Promise.all([
+    loadMembers(tx, 'requirement', ids),
     loadTopicRefs(tx, rows.map((r) => r.topicId)),
     loadTags(tx, 'requirement', ids),
     tx.task.groupBy({
@@ -111,7 +112,9 @@ export async function toRequirementSummaries(
     priority: r.priority as Priority,
     status: r.status as RequirementStatus,
     topic: topic(r.topicId),
-    owner: user(r.ownerId),
+    members: members(r.id),
+    owners: members(r.id).filter((m) => m.duty === 'owner').map((m) => m.user),
+    owner: members(r.id).find((m) => m.duty === 'owner')?.user ?? null,
     tags: tags(r.id),
     plannedStartDate: r.plannedStartDate,
     dueDate: r.dueDate,
@@ -131,8 +134,8 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
   const requirementById = new Map(requirements.map((r) => [r.id, r]));
   const effectiveTopicId = (t: Task) =>
     t.requirementId ? (requirementById.get(t.requirementId)?.topicId ?? null) : t.topicId;
-  const [user, topic, tags] = await Promise.all([
-    loadUsers(tx, rows.flatMap((t) => [t.assigneeId, t.reviewerId])),
+  const [members, topic, tags] = await Promise.all([
+    loadMembers(tx, 'task', rows.map((t) => t.id)),
     loadTopicRefs(tx, rows.map(effectiveTopicId)),
     loadTags(tx, 'task', rows.map((t) => t.id)),
   ]);
@@ -148,8 +151,11 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
         ? { type: 'requirement', id: requirement.id, title: requirement.title, status: requirement.status }
         : null,
       topic: topic(effectiveTopicId(t)),
-      assignee: user(t.assigneeId),
-      reviewer: user(t.reviewerId),
+      members: members(t.id),
+      assignees: members(t.id).filter((m) => m.duty === 'owner').map((m) => m.user),
+      reviewers: members(t.id).filter((m) => m.duty === 'reviewer').map((m) => m.user),
+      assignee: members(t.id).find((m) => m.duty === 'owner')?.user ?? null,
+      reviewer: members(t.id).find((m) => m.duty === 'reviewer')?.user ?? null,
       tags: tags(t.id),
       dueDate: t.dueDate,
       ...blockedFields(t),

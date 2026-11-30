@@ -1,3 +1,4 @@
+import { MemberAvatars } from './Members.tsx';
 // 列表行：需求、任务、想法。行内可以直接改状态和执行人，点击进入详情。
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -8,7 +9,7 @@ import { useAction } from '../lib/hooks.ts';
 import { daysUntil, shortDate, since } from '../lib/time.ts';
 import { useReasonDialog } from './Dialog.tsx';
 import { Icon } from './Icon.tsx';
-import { StatusPicker, UserPicker } from './pickers.tsx';
+import { StatusPicker } from './pickers.tsx';
 import { Avatar, BlockedMark, cx, EmptyState, PriorityMark, StatusBadge, TagChip, Time } from './ui.tsx';
 
 function Row({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
@@ -84,7 +85,7 @@ export function RequirementList({
   showTopic?: boolean;
   empty?: ReactNode;
 }) {
-  const { change, dialog, update } = useStatusChange('requirements');
+  const { change, dialog } = useStatusChange('requirements');
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无需求" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
@@ -120,13 +121,7 @@ export function RequirementList({
               </Link>
             )}
             <Due date={r.dueDate} closed={closed} />
-            <UserPicker
-              value={r.owner}
-              onChange={(ownerId) => update.mutate({ id: r.id, patch: { ownerId } })}
-              buttonClassName="inline-flex shrink-0 rounded-full p-0.5 hover:bg-line"
-              button={<Avatar user={r.owner} size={22} />}
-              clearLabel="不指定负责人"
-            />
+            <MemberAvatars members={r.members} />
           </Row>
         );
       })}
@@ -144,7 +139,7 @@ export function TaskList({
   showRequirement?: boolean;
   empty?: ReactNode;
 }) {
-  const { change, dialog, update } = useStatusChange('tasks');
+  const { change, dialog } = useStatusChange('tasks');
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无任务" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
@@ -174,13 +169,7 @@ export function TaskList({
               </Link>
             )}
             <Due date={t.dueDate} closed={closed} />
-            <UserPicker
-              value={t.assignee}
-              onChange={(assigneeId) => update.mutate({ id: t.id, patch: { assigneeId } })}
-              buttonClassName="inline-flex shrink-0 rounded-full p-0.5 hover:bg-line"
-              button={<Avatar user={t.assignee} size={22} />}
-              clearLabel="不指定执行人"
-            />
+            <MemberAvatars members={t.members} />
           </Row>
         );
       })}
@@ -227,7 +216,6 @@ export function BlockedList({ items }: { items: (RequirementSummary | TaskSummar
     <div className="rounded-lg border border-line bg-white">
       {items.map((item) => {
         const isTask = 'assignee' in item;
-        const person = isTask ? item.assignee : item.owner;
         return (
           <Row key={item.id} to={isTask ? `/tasks/${item.id}` : `/requirements/${item.id}`}>
             <span className="shrink-0 text-[12px] text-ink-3">{isTask ? '任务' : '需求'}</span>
@@ -240,7 +228,7 @@ export function BlockedList({ items }: { items: (RequirementSummary | TaskSummar
             {item.blockedAt && (
               <span className="shrink-0 text-[12px] text-ink-3">已阻塞 {since(item.blockedAt)}</span>
             )}
-            <Avatar user={person} size={22} />
+            <MemberAvatars members={item.members} />
           </Row>
         );
       })}

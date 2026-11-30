@@ -26,3 +26,4 @@ export {
 export * from './domain/comments.ts';
 export * from './domain/queries.ts';
 export * from './domain/users.ts';
+export { changeMember } from './domain/members.ts';

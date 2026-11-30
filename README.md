@@ -82,3 +82,5 @@ packages/skill  给 Agent 的使用说明
 spec            需求、页面、设计决定记录
 deploy          Docker 部署
 ```
+
+需求和任务支持多个负责人或执行人、验收人和关联人，并可为每人填写职能角色。Agent 可用 `members` 整体设置或调用 `change_member` 增量调整；详情见 [Agent 接口](spec/04-agent-interface.md)。

@@ -1,3 +1,4 @@
+import { replaceMembers } from './members.ts';
 import type { Prisma } from '@prisma/client';
 import type { IdeaDetail, IdeaSummary, NodeRef } from '../contracts/dto.ts';
 import { IDEA_CLOSED, type Via } from '../contracts/enums.ts';
@@ -15,7 +16,6 @@ import {
   findNodeRefs,
   replaceTags,
   resolveOptionalTopic,
-  resolveOptionalUser,
   resolveTagsForFilter,
   resolveTagsForWrite,
   resolveUser,
@@ -147,10 +147,7 @@ export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<Id
     const created: NodeRef[] = [];
     const ideaRef: NodeRef = { type: 'idea', id: idea.id, title: idea.title, status: 'converted' };
     for (const item of input.requirements) {
-      const [topic, owner] = await Promise.all([
-        resolveOptionalTopic(tx, item.topicId),
-        resolveOptionalUser(tx, item.ownerId),
-      ]);
+      const topic = await resolveOptionalTopic(tx, item.topicId);
       const requirement = await tx.requirement.create({
         data: {
           title: item.title,
@@ -159,10 +156,10 @@ export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<Id
           type: item.type ?? 'product',
           priority: item.priority ?? 'P2',
           status: 'backlog',
-          ownerId: owner?.id ?? null,
           ...createdBy(ctx.actor),
         },
       });
+      await replaceMembers(tx, 'requirement', requirement.id, item.ownerId ? [{ user: item.ownerId, duty: 'owner' }] : []);
       await tx.requirementSourceIdea.create({
         data: { requirementId: requirement.id, ideaId: idea.id },
       });

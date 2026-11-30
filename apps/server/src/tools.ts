@@ -118,6 +118,11 @@ export const tools: Tool[] = [
     (ctx, input) => core.updateTask(ctx, input),
   ),
 
+  tool('change_member', '添加、移除或修改需求/任务成员。owner 为负责人或执行人，reviewer 为任务验收人，member 为关联人；role 是最多 20 字的自由职能名称。', core.changeMemberInput, async (ctx, input) => {
+    await core.changeMember(ctx, input);
+    return { ok: true };
+  }),
+
   // ---------- 关联 ----------
   tool('link', '把两个节点互相关联（双向）。', core.linkInput, async (ctx, input) => {
     await core.link(ctx, input);

@@ -1,3 +1,4 @@
+import { Members, memberPayload } from '../components/Members.tsx';
 // 任务详情：完整页面。
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -16,7 +17,6 @@ import {
   TagPicker,
   TopicPicker,
   TypePicker,
-  UserPicker,
 } from '../components/pickers.tsx';
 import { Button, ErrorState, Loading, Prop, Section, UserChip } from '../components/ui.tsx';
 import {
@@ -77,9 +77,9 @@ function TaskView({ t }: { t: TaskDetail }) {
   const main = (
     <>
       {t.blocked && <BlockedBanner reason={t.blockedReason} at={t.blockedAt} onClear={() => save({ blocked: false })} />}
-      {t.status === 'to_review' && t.reviewer && (
+      {t.status === 'to_review' && t.reviewers.length > 0 && (
         <div className="mb-4 rounded-lg border border-accent-100 bg-accent-50 px-3 py-2.5 text-sm text-accent-700">
-          等待 {t.reviewer.name} 验收
+          等待 {t.reviewers.map((u) => u.name).join('、')} 验收
         </div>
       )}
       <Section title="描述">
@@ -91,6 +91,9 @@ function TaskView({ t }: { t: TaskDetail }) {
 
   const side = (
     <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <SideBlock title="成员">
+        <Members type="task" value={t.members} onChange={(members) => save({ members: memberPayload(members) })} />
+      </SideBlock>
       <SideBlock>
         <Prop label="状态">
           <StatusPicker type="task" value={t.status} onChange={changeStatus} />
@@ -100,12 +103,6 @@ function TaskView({ t }: { t: TaskDetail }) {
         </Prop>
         <Prop label="类型">
           <TypePicker kind="task" value={t.type} onChange={(type) => save({ type })} />
-        </Prop>
-        <Prop label="执行人">
-          <UserPicker value={t.assignee} onChange={(assigneeId) => save({ assigneeId })} />
-        </Prop>
-        <Prop label="验收人">
-          <UserPicker value={t.reviewer} onChange={(reviewerId) => save({ reviewerId })} empty="无需验收" clearLabel="无需验收" />
         </Prop>
         <Prop label="截止">
           <DatePicker value={t.dueDate} onChange={(dueDate) => save({ dueDate })} warnOverdue={t.status !== 'done' && t.status !== 'cancelled'} />

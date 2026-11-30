@@ -5,13 +5,12 @@ import type { CreateTaskInput, ListTasksInput, UpdateTaskInput } from '../contra
 import type { Tx } from '../db.ts';
 import type { Actor, Ctx } from './context.ts';
 import { notFound } from './errors.ts';
+import { legacyMembers, replaceMembers } from './members.ts';
 import { ChangeSet, createdBy, modifiedBy, recordEvent, touch } from './journal.ts';
 import { linkedNodes } from './links.ts';
 import {
   namedTopic,
-  namedUser,
   resolveOptionalTopic,
-  resolveOptionalUser,
   resolveTagsForFilter,
   resolveTagsForWrite,
   resolveTopic,
@@ -56,8 +55,17 @@ export async function listTasks(ctx: Ctx, input: ListTasksInput = {}): Promise<T
       });
     }
   }
-  if (input.assigneeId) and.push({ assigneeId: (await resolveUser(db, input.assigneeId)).id });
-  if (input.reviewerId) and.push({ reviewerId: (await resolveUser(db, input.reviewerId)).id });
+  for (const [ref, duty] of [[input.assigneeId, 'owner'], [input.reviewerId, 'reviewer']] as const) {
+    if (!ref) continue;
+    const user = await resolveUser(db, ref);
+    const members = await db.member.findMany({ where: { nodeType: 'task', userId: user.id, duty } });
+    and.push({ id: { in: members.map((m) => m.nodeId) } });
+  }
+  if (input.memberId || input.role) {
+    const userId = input.memberId ? (await resolveUser(db, input.memberId)).id : undefined;
+    const members = await db.member.findMany({ where: { nodeType: 'task', userId, role: input.role } });
+    and.push({ id: { in: members.map((m) => m.nodeId) } });
+  }
   if (input.status?.length) and.push({ status: { in: input.status } });
   else if (!input.includeClosed) and.push({ status: { notIn: [...TASK_CLOSED] } });
   if (input.type?.length) and.push({ type: { in: input.type } });
@@ -113,11 +121,7 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
       ? await tx.requirement.findUnique({ where: { id: input.requirementId } })
       : null;
     if (input.requirementId && !requirement) throw notFound('需求');
-    const [topic, assignee, reviewer] = await Promise.all([
-      requirement ? null : resolveOptionalTopic(tx, input.topicId),
-      resolveOptionalUser(tx, input.assigneeId),
-      resolveOptionalUser(tx, input.reviewerId),
-    ]);
+    const topic = requirement ? null : await resolveOptionalTopic(tx, input.topicId);
     const status = input.status ?? 'todo';
     const now = new Date();
     const task = await tx.task.create({
@@ -128,13 +132,15 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
         topicId: topic?.id ?? null,
         type: input.type ?? 'task',
         priority: input.priority ?? 'P2',
-        assigneeId: assignee?.id ?? null,
-        reviewerId: reviewer?.id ?? null,
         dueDate: input.dueDate ?? null,
         ...taskStatusFields({ status: 'todo', actualStartAt: null }, status, now),
         ...createdBy(ctx.actor),
       },
     });
+    await replaceMembers(tx, 'task', task.id, input.members ?? [
+      ...(input.assigneeId ? [{ user: input.assigneeId, duty: 'owner' as const }] : []),
+      ...(input.reviewerId ? [{ user: input.reviewerId, duty: 'reviewer' as const }] : []),
+    ]);
     if (input.tags?.length) {
       await replaceTags(tx, 'task', task.id, await resolveTagsForWrite(tx, ctx.actor, input.tags));
     }
@@ -170,16 +176,13 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
       changes.add('priority', current.priority, input.priority);
       data.priority = input.priority;
     }
-    if (input.assigneeId !== undefined) {
-      const assignee = await resolveOptionalUser(tx, input.assigneeId);
-      changes.add('assignee', await namedUser(tx, current.assigneeId), assignee);
-      data.assigneeId = assignee?.id ?? null;
-    }
-    if (input.reviewerId !== undefined) {
-      const reviewer = await resolveOptionalUser(tx, input.reviewerId);
-      changes.add('reviewer', await namedUser(tx, current.reviewerId), reviewer);
-      data.reviewerId = reviewer?.id ?? null;
-    }
+    const memberDiff = input.members !== undefined
+      ? await replaceMembers(tx, 'task', current.id, input.members)
+      : await legacyMembers(tx, 'task', current.id, {
+          ...(input.assigneeId !== undefined ? { owner: input.assigneeId ? [input.assigneeId] : [] } : {}),
+          ...(input.reviewerId !== undefined ? { reviewer: input.reviewerId ? [input.reviewerId] : [] } : {}),
+        });
+    if (memberDiff) changes.add('members', memberDiff.from, memberDiff.to);
     if (input.dueDate !== undefined) {
       changes.add('taskDueDate', current.dueDate, input.dueDate);
       data.dueDate = input.dueDate;

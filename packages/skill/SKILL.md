@@ -43,3 +43,5 @@ vspace tools                     # 列出全部工具
 6. **评论里贴链接**：文档、设计稿、MR 链接直接写进评论正文，系统会识别成卡片。
 7. 不能删除任何内容；用取消、关闭、归档代替。
 8. 回复用户时用标题和人名，不要只给 ID。
+
+需求和任务可用 members 设置多人：user 为用户 ID 或唯一名称，duty 为 owner（负责人/执行人）、reviewer（任务验收人）或 member（关联人），role 为可选自由职能。更新 members 会整体替换；只调整一人时使用 change_member 的 add、remove 或 update，避免覆盖其他成员。

@@ -6,6 +6,7 @@ import { createApp } from '../src/app.ts';
 import { loadConfig } from '../src/config.ts';
 import { NoopAdapter } from '../src/im/adapter.ts';
 import { processOutbox } from '../src/notify/worker.ts';
+import { planDelivery } from '../src/notify/rules.ts';
 
 type App = ReturnType<typeof createApp>;
 
@@ -234,4 +235,18 @@ describe('notifications', () => {
     expect(titles.some((t) => t.startsWith('user:ou_dev') && t.includes('提到'))).toBe(false);
     expect(im.sent.every((s) => s.message.link?.url.startsWith('http://vspace.test/tasks/'))).toBe(true);
   });
+  it('notifies every reviewer once, even with multiple duties', async () => {
+    const lead = await core.upsertUser(db, { imUserId: 'multi_lead', name: '测试甲' });
+    const first = await core.upsertUser(db, { imUserId: 'multi_first', name: '测试乙' });
+    const second = await core.upsertUser(db, { imUserId: 'multi_second', name: '测试丙' });
+    const ctx: core.Ctx = { db, actor: { userId: lead.id, via: 'web', clientName: null } };
+    const task = await core.createTask(ctx, { title: '多人验收测试', members: [
+      { user: first.id, duty: 'reviewer' }, { user: first.id, duty: 'member' }, { user: second.id, duty: 'reviewer' },
+    ] });
+    await core.updateTask(ctx, { id: task.id, status: 'to_review' });
+    const comment = await db.comment.findFirstOrThrow({ where: { nodeType: 'task', nodeId: task.id, event: { contains: 'to_review' } } });
+    const delivery = await planDelivery(db, comment, config.publicUrl);
+    expect(delivery.direct.map((d) => d.userId).sort()).toEqual([first.id, second.id].sort());
+  });
+
 });

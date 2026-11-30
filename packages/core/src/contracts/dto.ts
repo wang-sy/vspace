@@ -18,6 +18,12 @@ export interface UserRef {
   avatarUrl: string | null;
 }
 
+export interface MemberRef {
+  user: UserRef;
+  duty: 'owner' | 'reviewer' | 'member';
+  role: string | null;
+}
+
 export interface Me extends UserRef {
   email: string | null;
   timezone: string;
@@ -80,6 +86,8 @@ export interface RequirementSummary extends Blocked {
   status: RequirementStatus;
   topic: TopicRef | null;
   owner: UserRef | null;
+  owners: UserRef[];
+  members: MemberRef[];
   tags: TagRef[];
   plannedStartDate: string | null;
   dueDate: string | null;
@@ -131,6 +139,9 @@ export interface TaskSummary extends Blocked {
   topic: TopicRef | null;
   assignee: UserRef | null;
   reviewer: UserRef | null;
+  assignees: UserRef[];
+  reviewers: UserRef[];
+  members: MemberRef[];
   tags: TagRef[];
   dueDate: string | null;
   createdAt: string;

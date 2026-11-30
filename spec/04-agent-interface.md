@@ -64,3 +64,5 @@ MCP、CLI 和网页共用同一套后端 API；网页上的每个操作都有对
 ## 待定
 
 - 技术方案见 07-architecture。
+
+创建及更新需求、任务可传 `members: [{user, duty, role}]` 整体替换；user 为用户 ID 或唯一名称，duty 为 owner（负责人/执行人）、reviewer（仅任务的验收人）或 member（关联人），role 为可选的自由文本。旧单人字段仍可作为兼容输入。`change_member` 以 action add/remove/update 增量调整成员，update 可传 newDuty 和 role。列表支持 memberId 与 role 筛选。CLI 可重复传 `--member 用户:职责:角色`，或使用 `member add/remove/update`。
