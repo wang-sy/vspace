@@ -61,12 +61,12 @@ export function MinePage() {
         <>
           {review.length > 0 && (
             <Section title="待我验收" count={review.length}>
-              <TaskList items={review} />
+              <TaskList items={review} userId={me.data?.id} />
             </Section>
           )}
           {blocked.length > 0 && (
             <Section title={<span className="text-red-700">阻塞中</span>} count={blocked.length}>
-              <BlockedList items={blocked} />
+              <BlockedList items={blocked} userId={me.data?.id} />
             </Section>
           )}
           {d.mentions.length > 0 && (
@@ -80,12 +80,10 @@ export function MinePage() {
           )}
           <label className="text-sm">我的职责： <select value={duty} onChange={(e) => setDuty(e.target.value)} className="rounded border border-line p-1"><option value="all">全部</option><option value="owner">负责 / 执行</option><option value="reviewer">验收</option><option value="member">关联</option></select></label>
           <Section title="与我相关的任务" count={tasks.length}>
-            <TaskList items={tasks} empty="没有进行中的任务" />
-            <MemberDuties items={tasks} userId={me.data?.id} type="task" />
+            <TaskList items={tasks} userId={me.data?.id} empty="没有进行中的任务" />
           </Section>
           <Section title="与我相关的需求" count={requirements.length}>
-            <RequirementList items={requirements} empty="没有相关需求" />
-            <MemberDuties items={requirements} userId={me.data?.id} type="requirement" />
+            <RequirementList items={requirements} userId={me.data?.id} empty="没有相关需求" />
           </Section>
           {d.ideas.length > 0 && (
             <Section title="我提的想法" count={d.ideas.length}>
@@ -98,6 +96,3 @@ export function MinePage() {
   );
 }
 
-function MemberDuties({ items, userId, type }: { items: { id: string; title: string; members: MemberRef[] }[]; userId?: string; type: 'task' | 'requirement' }) {
-  return <div className="mt-2 space-y-1 text-xs text-ink-3">{items.map((item) => <div key={item.id}>{item.title}：{item.members.filter((m) => m.user.id === userId).map((m) => `${m.duty === 'owner' ? (type === 'task' ? '执行人' : '负责人') : m.duty === 'reviewer' ? '验收人' : '关联人'}${m.role ? ` · ${m.role}` : ''}`).join('、')}</div>)}</div>;
-}

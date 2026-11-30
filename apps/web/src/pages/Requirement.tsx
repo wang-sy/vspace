@@ -122,8 +122,8 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const side = (
     <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
-      <SideBlock title="成员">
-        <Members type="requirement" value={r.members} onChange={(members) => save({ members: memberPayload(members) })} />
+      <SideBlock>
+        <Members type="requirement" value={r.members} onChange={(members) => update.mutateAsync({ members: memberPayload(members) })} />
       </SideBlock>
       <SideBlock>
         <Prop label="状态">

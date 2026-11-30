@@ -1,8 +1,8 @@
-import { MemberAvatars } from './Members.tsx';
+import { dutyLabel, MemberAvatars } from './Members.tsx';
 // 列表行：需求、任务、想法。行内可以直接改状态和执行人，点击进入详情。
 import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { IdeaSummary, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
+import type { IdeaSummary, MemberRef, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
 import { REQUIREMENT_TYPE_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction } from '../lib/hooks.ts';
@@ -34,6 +34,13 @@ function Row({ to, children, className }: { to: string; children: ReactNode; cla
       {children}
     </div>
   );
+}
+
+function MyDuties({ members, userId, type }: { members: MemberRef[]; userId?: string; type: 'task' | 'requirement' }) {
+  if (!userId) return null;
+  const mine = members.filter((m) => m.user.id === userId);
+  if (!mine.length) return null;
+  return <span className="shrink-0 text-[11px] text-ink-3">{mine.map((m) => `${dutyLabel(type, m.duty)}${m.role ? ` · ${m.role}` : ''}`).join('、')}</span>;
 }
 
 function Due({ date, closed }: { date: string | null; closed: boolean }) {
@@ -80,10 +87,12 @@ export function RequirementList({
   items,
   showTopic = true,
   empty,
+  userId,
 }: {
   items: RequirementSummary[];
   showTopic?: boolean;
   empty?: ReactNode;
+  userId?: string;
 }) {
   const { change, dialog } = useStatusChange('requirements');
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无需求" />}</>;
@@ -121,6 +130,7 @@ export function RequirementList({
               </Link>
             )}
             <Due date={r.dueDate} closed={closed} />
+            <MyDuties members={r.members} userId={userId} type="requirement" />
             <MemberAvatars members={r.members} />
           </Row>
         );
@@ -134,10 +144,12 @@ export function TaskList({
   items,
   showRequirement = true,
   empty,
+  userId,
 }: {
   items: TaskSummary[];
   showRequirement?: boolean;
   empty?: ReactNode;
+  userId?: string;
 }) {
   const { change, dialog } = useStatusChange('tasks');
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无任务" />}</>;
@@ -169,6 +181,7 @@ export function TaskList({
               </Link>
             )}
             <Due date={t.dueDate} closed={closed} />
+            <MyDuties members={t.members} userId={userId} type="task" />
             <MemberAvatars members={t.members} />
           </Row>
         );
@@ -210,7 +223,7 @@ export function IdeaList({ items, empty }: { items: IdeaSummary[]; empty?: React
 }
 
 /** 被阻塞的需求和任务，显示原因和时长。 */
-export function BlockedList({ items }: { items: (RequirementSummary | TaskSummary)[] }) {
+export function BlockedList({ items, userId }: { items: (RequirementSummary | TaskSummary)[]; userId?: string }) {
   if (!items.length) return <EmptyState compact title="没有被阻塞的事项" />;
   return (
     <div className="rounded-lg border border-line bg-white">
@@ -228,6 +241,7 @@ export function BlockedList({ items }: { items: (RequirementSummary | TaskSummar
             {item.blockedAt && (
               <span className="shrink-0 text-[12px] text-ink-3">已阻塞 {since(item.blockedAt)}</span>
             )}
+            <MyDuties members={item.members} userId={userId} type={isTask ? 'task' : 'requirement'} />
             <MemberAvatars members={item.members} />
           </Row>
         );

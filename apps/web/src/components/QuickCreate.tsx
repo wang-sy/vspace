@@ -168,7 +168,7 @@ function CreateDialog({
               <PriorityPicker value={priority} onChange={setPriority} />
             </Prop>
             <Prop label="成员">
-              <Members type={kind} value={members} onChange={setMembers} />
+              <Members create type={kind} value={members} onChange={setMembers} />
             </Prop>
             <Prop label={kind === 'task' ? '计划完成' : '预计上线'}>
               <DatePicker value={due} onChange={setDue} />
