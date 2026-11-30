@@ -7,15 +7,16 @@ import { REQUIREMENT_STATUS_LABELS, TASK_STATUS_LABELS } from '@vspace/core/cont
 import { api } from '../lib/api.ts';
 import { followerGroups, followers, isActiveRequirement, isPendingRequirement, overviewSort } from './progress-logic.ts';
 import { useAction, useMe } from '../lib/hooks.ts';
+import { UndatedBadge } from '../components/UndatedBadge.tsx';
 import { useFinishRequirements } from '../components/FinishRequirement.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { BlockedList } from '../components/rows.tsx';
 import { Avatar, EmptyState, ErrorState, Loading, PriorityMark, Section, StatusDot, Tabs } from '../components/ui.tsx';
 
-function Requirements({ items, empty, tasks, today }: { items: RequirementSummary[]; empty: string; tasks: TaskSummary[]; today: string }) {
+function Requirements({ items, empty, tasks, today, showUndated = false }: { items: RequirementSummary[]; empty: string; tasks: TaskSummary[]; today: string; showUndated?: boolean }) {
   if (!items.length) return <p className="text-sm text-ink-3">{empty}</p>;
-  return <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card">{items.map(r => { const members = followers(r, tasks); return <li key={r.id}><Link to={`/requirements/${r.id}`} className="block px-4 py-3 text-sm hover:bg-canvas"><span className="flex min-w-0 items-center gap-2"><StatusDot status={r.status}/><PriorityMark priority={r.priority}/><span className="min-w-0 flex-1 truncate">{r.title}</span></span><span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-ink-3"><span>{REQUIREMENT_STATUS_LABELS[r.status]} · 任务 {r.taskCounts.done}/{r.taskCounts.total}{r.dueDate && <> · <span className={r.dueDate < today && !['done', 'cancelled'].includes(r.status) ? 'text-red-600' : ''}>{r.dueDate}</span></>}</span><span className="flex min-w-0 flex-wrap items-center gap-2">{members.slice(0, 5).map(m => <span key={m.user.id} className="flex max-w-28 items-center gap-1"><Avatar user={m.user} size={18}/><span className="truncate">{m.user.name}</span><span className="shrink-0">{m.duty === 'owner' && r.members.some(o => o.duty === 'owner' && o.user.id === m.user.id) ? '负责' : m.role || '执行'}</span></span>)}{members.length > 5 && <span title={members.map(m => `${m.user.name} ${m.role || ''}`).join('、')}>+{members.length - 5}</span>}</span></span></Link></li>; })}</ul>;
+  return <ul className="divide-y divide-line rounded-card border border-line bg-white shadow-card">{items.map(r => { const members = followers(r, tasks); return <li key={r.id} className="relative"><Link to={`/requirements/${r.id}`} className="block px-4 py-3 text-sm hover:bg-canvas"><span className="flex min-w-0 items-center gap-2"><StatusDot status={r.status}/><PriorityMark priority={r.priority}/><span className="min-w-0 flex-1 truncate">{r.title}</span></span><span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-ink-3"><span>{REQUIREMENT_STATUS_LABELS[r.status]} · 任务 {r.taskCounts.done}/{r.taskCounts.total}{r.dueDate && <> · <span className={r.dueDate < today && !['done', 'cancelled'].includes(r.status) ? 'text-red-600' : ''}>{r.dueDate}</span></>}</span><span className="flex min-w-0 flex-wrap items-center gap-2">{members.slice(0, 5).map(m => <span key={m.user.id} className="flex max-w-28 items-center gap-1"><Avatar user={m.user} size={18}/><span className="truncate">{m.user.name}</span><span className="shrink-0">{m.duty === 'owner' && r.members.some(o => o.duty === 'owner' && o.user.id === m.user.id) ? '负责' : m.role || '执行'}</span></span>)}{members.length > 5 && <span title={members.map(m => `${m.user.name} ${m.role || ''}`).join('、')}>+{members.length - 5}</span>}</span></span></Link>{showUndated && !r.dueDate && <span className="absolute right-4 top-3"><UndatedBadge id={r.id}/></span>}</li>; })}</ul>;
 }
 export function TeamOverview({ topicId }: { topicId?: string }) {
   const [view, setView] = useState<'items' | 'member'>('items');
@@ -28,10 +29,10 @@ function ProgressOverview({ overview: o, topicId }: { overview: TopicOverview; t
   const active = o.requirements.filter(isActiveRequirement).sort(overviewSort);
   const pending = o.requirements.filter(isPendingRequirement).sort(overviewSort);
   const groups = followerGroups(active, o.followUpTasks);
-  const list = (items: RequirementSummary[], empty: string) => <Requirements items={items} empty={empty} tasks={o.followUpTasks} today={today}/>;
+  const list = (items: RequirementSummary[], empty: string, showUndated = false) => <Requirements items={items} empty={empty} tasks={o.followUpTasks} today={today} showUndated={showUndated}/>;
   return <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-[minmax(0,1fr)_300px]"><div className="min-w-0">
     <Section title="跟进成员"><div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-2">{[...groups].map(([role, members]) => <span key={role} className="flex flex-wrap items-center gap-1"><span className="rounded-full bg-primary-50 px-2 py-0.5 text-primary-700">{role}</span>{members.map(m => <span key={m.user.id} className="flex items-center gap-1"><Avatar user={m.user} size={20}/>{m.user.name}</span>)}</span>)}{!groups.size && '暂无跟进成员'}</div></Section>
-    <Section title="进行中的需求">{list(active, '暂无进行中的需求')}<details className="mt-4"><summary className="cursor-pointer text-sm font-medium">待开始</summary><div className="mt-2">{list(pending, '暂无待开始的需求')}</div></details></Section>
+    <Section title="进行中的需求">{list(active, '暂无进行中的需求', true)}<details className="mt-4"><summary className="cursor-pointer text-sm font-medium">待开始</summary><div className="mt-2">{list(pending, '暂无待开始的需求')}</div></details></Section>
     <Section title="近 7 天完成 / 上线">{list(o.completedRecently, '近 7 天暂无完成的需求')}</Section>
     <Section title="最近进展"><ActivityFeed items={o.recentProgress} empty="最近没有状态变化"/></Section>
   </div><div className="min-w-0">{topicId && <CleanupCandidates topicId={topicId}/>}<Section title="临近上线（未来 14 天）">{list(o.upcoming, '近期没有计划上线的需求')}</Section><Section title="已逾期">{list(o.overdue, '暂无逾期需求')}</Section><Section title="阻塞中">{o.blocked.length ? <BlockedList items={o.blocked}/> : <p className="text-sm text-ink-3">暂无阻塞事项</p>}</Section></div></div>;

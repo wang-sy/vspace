@@ -151,6 +151,7 @@ export interface TaskSummary extends Blocked {
   dueDate: string | null;
   createdAt: string;
   lastActivityAt: string;
+  closedAt: string | null;
 }
 
 export interface TaskDetail extends TaskSummary, Audit {

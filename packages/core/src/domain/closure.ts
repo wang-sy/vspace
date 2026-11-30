@@ -1,6 +1,6 @@
 import { parseEvent } from './journal.ts';
 
-/** Effective close time for a currently closed requirement. Events may be in any order. */
+/** Effective close time for a currently closed item. Events may be in any order. */
 export function requirementClosedAt(row: { status: string; actualDoneAt: Date | null; updatedAt: Date }, events: { event: string | null; createdAt: Date }[]): Date | null {
   if (!['done', 'cancelled'].includes(row.status)) return null;
   if (row.actualDoneAt) return row.actualDoneAt;

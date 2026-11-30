@@ -341,7 +341,7 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
   const matches = (item: (typeof requirements)[number] | (typeof tasks)[number]) => {
     const closed = ['done', 'cancelled'].includes(item.status);
     const start = ('plannedStartDate' in item && item.plannedStartDate) || item.actualStartAt || item.createdAt;
-    const end = (closed && ('closedAt' in item ? item.closedAt : item.status === 'done' ? item.actualDoneAt : null)) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
+    const end = (closed && item.closedAt) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
     return (!input.topicIds?.length || topics.includes(item.topic?.id ?? 'none')) &&
       (!input.memberId || item.members.some((m) => m.user.id === member?.id)) &&
       (!input.mine || item.members.some((m) => m.user.id === ctx.actor.userId)) &&

@@ -77,3 +77,20 @@ it('任务计划开始日期校验、更新及聚合返回', async () => {
   await updateTask(ctx, { id: task.id, plannedStartDate: '2026-12-03' });
   expect((await aggregate(ctx, { includeTasks: true })).tasks.find(t => t.id === task.id)?.plannedStartDate).toBe('2026-12-03');
 });
+
+it('聚合的已关闭任务使用完成时间、关闭事件或更新时间作为统一关闭时间', async () => {
+  const task = await createTask(ctx, { title: '关闭时间示例', plannedStartDate: '2026-01-01' });
+  await updateTask(ctx, { id: task.id, status: 'cancelled', reason: '示例' });
+  const events = await db.comment.findMany({ where: { nodeType: 'task', nodeId: task.id, kind: 'system' } });
+  const closeEvent = events.find(e => e.event?.includes('cancelled'))!;
+  const closedAt = new Date('2026-02-02T00:00:00Z');
+  await db.comment.update({ where: { id: closeEvent.id }, data: { createdAt: closedAt } });
+  await db.task.update({ where: { id: task.id }, data: { updatedAt: new Date('2026-03-01T00:00:00Z') } });
+  const get = async () => (await aggregate(ctx, { includeTasks: true })).tasks.find(t => t.id === task.id)!;
+  expect((await get()).closedAt).toBe(closedAt.toISOString());
+  expect((await aggregate(ctx, { includeTasks: true, from: '2026-02-03' })).tasks.map(t => t.id)).not.toContain(task.id);
+  await db.comment.delete({ where: { id: closeEvent.id } });
+  expect((await get()).closedAt).toBe('2026-03-01T00:00:00.000Z');
+  await db.task.update({ where: { id: task.id }, data: { actualDoneAt: new Date('2026-01-15T00:00:00Z') } });
+  expect((await get()).closedAt).toBe('2026-01-15T00:00:00.000Z');
+});

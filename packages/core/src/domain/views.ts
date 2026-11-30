@@ -145,11 +145,18 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
   const requirementById = new Map(requirements.map((r) => [r.id, r]));
   const effectiveTopicId = (t: Task) =>
     t.requirementId ? (requirementById.get(t.requirementId)?.topicId ?? null) : t.topicId;
-  const [members, topic, tags] = await Promise.all([
+  const [members, topic, tags, statusEvents] = await Promise.all([
     loadMembers(tx, 'task', rows.map((t) => t.id)),
     loadTopicRefs(tx, rows.map(effectiveTopicId)),
     loadTags(tx, 'task', rows.map((t) => t.id)),
+    tx.comment.findMany({ where: { nodeType: 'task', nodeId: { in: rows.filter((t) => TASK_CLOSED.includes(t.status as TaskStatus)).map((t) => t.id) }, kind: 'system' } }),
   ]);
+  const closureEvents = new Map<string, typeof statusEvents>();
+  for (const entry of statusEvents) {
+    const entries = closureEvents.get(entry.nodeId) ?? [];
+    entries.push(entry);
+    closureEvents.set(entry.nodeId, entries);
+  }
   return rows.map((t) => {
     const requirement = t.requirementId ? requirementById.get(t.requirementId) : undefined;
     return {
@@ -173,6 +180,7 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
       ...blockedFields(t),
       createdAt: iso(t.createdAt),
       lastActivityAt: iso(t.lastActivityAt),
+      closedAt: isoOrNull(requirementClosedAt(t, closureEvents.get(t.id) ?? [])),
     };
   });
 }
