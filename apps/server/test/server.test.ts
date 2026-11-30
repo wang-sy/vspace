@@ -250,3 +250,29 @@ describe('notifications', () => {
   });
 
 });
+
+describe('聚合接口和 Agent 工具', () => {
+  it('概览默认不返回成员列表，仅明确选择成员时返回', async () => {
+    const cookie = await login('虚构测试用户');
+    const normal = await app.request('/api/overview', json(cookie));
+    const data = await normal.json() as Record<string, unknown>;
+    expect(data).not.toHaveProperty('people');
+    expect(data).toHaveProperty('topics');
+    const members = await app.request('/api/overview?groupBy=member', json(cookie));
+    expect(await members.json()).toHaveProperty('people');
+    const tool = await app.request('/api/tools/get_dashboard', json(cookie, {}));
+    expect(await tool.json()).not.toHaveProperty('people');
+  });
+  it('支持筛选和时间线工具调用', async () => {
+    const cookie = await login('虚构测试用户');
+    const created = await app.request('/api/requirements', json(cookie, { title: '聚合接口样例', dueDate: '2020-01-01' }));
+    expect(created.status).toBe(201);
+    const result = await app.request('/api/aggregate?query=聚合接口样例&includeTasks=true', json(cookie));
+    const data = await result.json() as { requirements: unknown[]; tasks: unknown[] };
+    expect(data.requirements).toHaveLength(1);
+    const timeline = await app.request('/api/tools/timeline', json(cookie, { query: '聚合接口样例' }));
+    expect(timeline.status).toBe(200);
+    const summary = await app.request('/api/tools/board_summary', json(cookie, { query: '聚合接口样例' }));
+    expect(summary.status).toBe(200);
+  });
+});

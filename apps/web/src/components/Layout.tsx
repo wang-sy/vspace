@@ -83,6 +83,8 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
       <nav className="mt-3 min-h-0 flex-1 overflow-y-auto px-3 pb-3">
         <div className="space-y-0.5">
           <NavItem to="/ideas" icon="idea" label="想法池" />
+          <NavItem to="/board" icon="board" label="看板" />
+          <NavItem to="/gantt" icon="calendar" label="甘特图" />
           <NavItem to="/mine" icon="me" label="和我相关" count={attention} />
         </div>
         <div className="mt-5 mb-1 flex items-center px-2">

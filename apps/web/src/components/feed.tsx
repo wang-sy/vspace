@@ -1,7 +1,7 @@
 // 系统事件的可读展示，以及跨节点的动态流。
 import { Link } from 'react-router-dom';
 import type { Comment, NodeRef } from '@vspace/core/contracts';
-import { describeEvent, NODE_TYPE_LABELS } from '@vspace/core/contracts';
+import { describeEvent, NODE_TYPE_LABELS, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
 import { Avatar, cx, EmptyState, Time } from './ui.tsx';
 import { Icon } from './Icon.tsx';
 
@@ -56,6 +56,11 @@ function actorName(c: Comment) {
 
 /** 一行系统事件：头像 + 谁 + 做了什么 + 时间。 */
 export function SystemLine({ comment, showNode }: { comment: Comment; showNode?: boolean }) {
+  if (showNode) {
+    const change = comment.event?.kind === 'changed' ? comment.event.changes.find(c => c.field === 'status') : undefined;
+    const status = change && comment.node.type === 'requirement' ? REQUIREMENT_STATUS_LABELS[change.to as keyof typeof REQUIREMENT_STATUS_LABELS] : undefined;
+    return <div className="py-1 text-[13px] text-ink-2"><NodeLink node={comment.node}/> {status ? `进入${status}` : comment.event?.kind === 'created' ? '已创建' : eventText(comment)} <span className="text-xs text-ink-3">· {actorName(comment)} · <Time iso={comment.createdAt}/></span></div>;
+  }
   return (
     <div className="flex items-start gap-2 py-1 text-[13px] text-ink-2">
       <span className="mt-0.5">
@@ -128,13 +133,11 @@ export function ActivityFeed({ items, empty = '暂无动态' }: { items: Comment
 export function FeedComment({ comment }: { comment: Comment }) {
   return (
     <div className="flex items-start gap-2 py-1.5 text-[13px]">
-      <Avatar user={comment.author} size={16} />
       <div className="min-w-0 flex-1">
         <div className="text-ink-2">
-          <span className="font-medium text-ink">{comment.author?.name ?? '已删除用户'}</span>
-          {' 评论了 '}
           <span className="text-ink-3">{NODE_TYPE_LABELS[comment.node.type]}</span>{' '}
-          <NodeLink node={comment.node} className="font-normal" />
+          <NodeLink node={comment.node} className="font-normal" /> 有新评论
+          <span className="text-ink-3"> · {comment.author?.name ?? '已删除用户'}</span>
           <span className="text-ink-3">
             {' · '}
             <Time iso={comment.createdAt} />

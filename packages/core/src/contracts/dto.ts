@@ -238,8 +238,18 @@ export interface PersonWork {
   blockedCount: number;
 }
 
-export interface TopicOverview {
-  people: PersonWork[];
+export interface OverviewProgress {
+  requirements: RequirementSummary[];
+  total: number;
+  done: number;
+  completedRecently: RequirementSummary[];
+  startedRecently: RequirementSummary[];
+  overdue: RequirementSummary[];
+}
+
+export interface TopicOverview extends OverviewProgress {
+  topics: (OverviewProgress & { topic: TopicRef | null })[];
+  people?: PersonWork[];
   blocked: (RequirementSummary | TaskSummary)[];
   upcoming: RequirementSummary[];
   recentProgress: Comment[];

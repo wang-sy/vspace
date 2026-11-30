@@ -33,14 +33,14 @@ export function MinePage() {
 
   return (
     <Page wide={tab === 'team'}>
-      <PageHeader title={tab === 'me' ? `${greeting()}，${me.data?.name ?? ''}` : '团队概况'} meta={tab === 'me' ? '需要你处理的事都在这里。' : '所有 Topic 里正在推进的工作。'} />
+      <PageHeader title={tab === 'me' ? `${greeting()}，${me.data?.name ?? ''}` : '团队进展'} meta={tab === 'me' ? '需要你处理的事都在这里。' : '所有 Topic 里正在推进的工作。'} />
       <div>
         <Tabs
           value={tab}
           onChange={(v) => setParams(v === 'team' ? { tab: 'team' } : {}, { replace: true })}
           tabs={[
             { value: 'me', label: '我的' },
-            { value: 'team', label: '团队' },
+            { value: 'team', label: '团队进展' },
           ]}
         />
       </div>

@@ -14,9 +14,10 @@ import { UserPicker } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
 import { RequirementsView, TasksView } from './lists.tsx';
+import { Board, Gantt } from './Aggregate.tsx';
 import { TeamOverview } from './overview.tsx';
 
-const TABS = ['overview', 'requirements', 'tasks', 'activity'] as const;
+const TABS = ['overview', 'requirements', 'tasks', 'board', 'gantt', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 export function TopicPage() {
@@ -92,6 +93,8 @@ function TopicView({ topic }: { topic: Topic }) {
             { value: 'overview', label: '概览' },
             { value: 'requirements', label: '需求', count: topic.counts.activeRequirements },
             { value: 'tasks', label: '任务', count: topic.counts.openTasks },
+            { value: 'board', label: '看板' },
+            { value: 'gantt', label: '甘特' },
             { value: 'activity', label: '动态' },
           ]}
         />
@@ -99,6 +102,8 @@ function TopicView({ topic }: { topic: Topic }) {
       {tab === 'overview' && <TeamOverview topicId={topic.id} />}
       {tab === 'requirements' && <RequirementsView topic={ref} />}
       {tab === 'tasks' && <TasksView topic={ref} />}
+      {tab === 'board' && <Board topicId={topic.id} />}
+      {tab === 'gantt' && <Gantt topicId={topic.id} />}
       {tab === 'activity' && <TopicActivity topicId={topic.id} />}
       <EditTopicDialog topic={topic} open={editing} onClose={() => setEditing(false)} />
     </Page>

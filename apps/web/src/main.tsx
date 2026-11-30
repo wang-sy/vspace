@@ -9,6 +9,7 @@ import { ApiError } from './lib/api.ts';
 import { ConsentPage, DevicePage, LoginPage } from './pages/auth.tsx';
 import { IdeasPage } from './pages/Ideas.tsx';
 import { IdeaPage } from './pages/Idea.tsx';
+import { BoardPage, GanttPage } from './pages/Aggregate.tsx';
 import { MinePage } from './pages/Mine.tsx';
 import { TopicPage } from './pages/Topic.tsx';
 import { UnclassifiedPage } from './pages/Unclassified.tsx';
@@ -40,6 +41,8 @@ createRoot(document.getElementById('root')!).render(
             <Route index element={<Navigate to="/mine" replace />} />
             <Route path="/ideas" element={<IdeasPage />} />
             <Route path="/ideas/:id" element={<IdeaPage />} />
+            <Route path="/board" element={<BoardPage />} />
+            <Route path="/gantt" element={<GanttPage />} />
             <Route path="/mine" element={<MinePage />} />
             <Route path="/topics/:id" element={<TopicPage />} />
             <Route path="/unclassified" element={<UnclassifiedPage />} />

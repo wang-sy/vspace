@@ -67,8 +67,9 @@ export function apiRoutes(deps: Deps) {
 
   // ---------- 概览、动态、搜索 ----------
   app.get('/overview', async (c) =>
-    c.json(await core.overview(ctx(c), parseQuery(c, z.object({ topicId: z.string().optional() })))),
+    c.json(await core.overview(ctx(c), parseQuery(c, z.object({ topicId: z.string().optional(), groupBy: z.enum(['member']).optional() })))),
   );
+  app.get('/aggregate', async (c) => c.json(await core.aggregate(ctx(c), parseQuery(c, core.aggregateInput))));
   app.get('/activity', async (c) => c.json(await core.activity(ctx(c), parseQuery(c, core.activityInput))));
   app.get('/search', async (c) => c.json(await core.search(ctx(c), parseQuery(c, core.searchInput))));
 

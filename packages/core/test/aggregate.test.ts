@@ -1,0 +1,23 @@
+import { afterAll, beforeAll, expect, it } from 'vitest';
+import { aggregate, boardSummary, createRequirement, createTask, createTopic, updateRequirement, type Ctx, type Db } from '../src/index.ts';
+import { createTestDb, createTestUser } from '../src/testing.ts';
+let db: Db; let ctx: Ctx;
+beforeAll(async () => { db = await createTestDb(); ctx = await createTestUser(db, '虚构成员'); });
+afterAll(async () => { await db.$disconnect(); });
+it('批量聚合成员、任务计数、状态、日期范围及阻塞', async () => {
+  const topic = await createTopic(ctx, { name: '虚构方向' });
+  const r = await createRequirement(ctx, { title: '示例需求', topicId: topic.id, plannedStartDate: '2020-01-01', dueDate: '2020-02-01', members: [{ user: ctx.actor.userId, duty: 'owner', role: '研发' }] });
+  await createTask(ctx, { title: '示例任务', requirementId: r.id });
+  await updateRequirement(ctx, { id: r.id, blocked: true, blockedReason: '等待输入' });
+  const result = await aggregate(ctx, { topicIds: [topic.id], mine: true, role: '研发', from: '2019-12-01', to: '2020-03-01' });
+  expect(result.requirements).toHaveLength(1);
+  expect(result.requirements[0]?.taskCounts.total).toBe(1);
+  expect((await aggregate(ctx, { includeTasks: true, topicIds: [topic.id] })).tasks).toHaveLength(1);
+  expect((await aggregate(ctx, { topicIds: ['missing'] })).requirements).toHaveLength(0);
+  const summary = await boardSummary(ctx, { topicIds: [topic.id] });
+  expect(summary.byTopic['虚构方向']).toBe(2);
+  expect(summary.byPerson).toBeUndefined();
+  expect((await boardSummary(ctx, { topicIds: [topic.id], includePersonSummary: true })).byPerson?.[ctx.actor.userId]).toBeGreaterThan(0);
+  expect(summary.overdue.map(x => x.id)).toContain(r.id);
+  expect(summary.blocked.map(x => x.id)).toContain(r.id);
+});

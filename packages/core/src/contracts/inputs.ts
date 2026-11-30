@@ -323,3 +323,14 @@ export const changeMemberInput = z.object({
   newDuty: memberInput.shape.duty.optional(),
   role: memberInput.shape.role,
 });
+
+/** 跨 Topic 视图的共享筛选；日期使用 YYYY-MM-DD。 */
+export const aggregateInput = z.object({
+  includePersonSummary: z.boolean().optional(),
+  topicIds: z.array(z.string()).optional(), memberId: z.string().optional(), role: z.string().optional(),
+  status: z.array(z.string()).optional(), priority: z.array(z.string()).optional(), type: z.array(z.string()).optional(),
+  mine: z.boolean().optional(), overdue: z.boolean().optional(), blocked: z.boolean().optional(),
+  unfinished: z.boolean().optional(), query: z.string().optional(), includeTasks: z.boolean().optional(),
+  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+export type AggregateInput = z.infer<typeof aggregateInput>;

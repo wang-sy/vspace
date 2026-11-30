@@ -23,10 +23,12 @@ const byId = (what: string) => z.object({ id: z.string().min(1).describe(`${what
 
 export const tools: Tool[] = [
   // ---------- 看全局 ----------
+  tool('board_summary', '默认以 Topic 进展为主撰写周报，按状态和 Topic 汇总需求和任务；includePersonSummary 为 true 时附带成员 ID 计数，并返回未结束的逾期及阻塞事项。支持聚合筛选。', core.aggregateInput, (ctx, input) => core.boardSummary(ctx, input)),
+  tool('timeline', '返回与指定日期范围有交集的需求及其日期；includeTasks 为 true 时同时返回任务。from 和 to 为 YYYY-MM-DD。', core.aggregateInput, (ctx, input) => core.aggregate(ctx, input)),
   tool(
     'get_dashboard',
-    '团队概览：每个人在做的需求和任务、被阻塞的事项、即将上线的需求、最近进展。传 topicId 只看某个 Topic。',
-    z.object({ topicId: z.string().optional().describe('Topic ID；不传看全部') }),
+    '团队概览默认以 Topic 和事项进展为主，供周报使用；仅明确指定 groupBy=member 才返回成员视图。传 topicId 只看某个 Topic。',
+    z.object({ topicId: z.string().optional().describe('Topic ID；不传看全部'), groupBy: z.enum(['member']).optional().describe('仅明确需要按成员查看时传 member') }),
     (ctx, input) => core.overview(ctx, input),
   ),
   tool(

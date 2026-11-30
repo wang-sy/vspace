@@ -143,6 +143,29 @@ describe('需求与任务', () => {
     expect(team.blocked.map((b) => b.id)).toContain(task.id);
   });
 
+  it('概览按事项统计进展和日期风险，成员列表需显式请求', async () => {
+    const topic = await createTopic(lin, { name: '进展统计样例' });
+    const now = Date.now();
+    const date = (days: number) => new Date(now + days * 86400000).toISOString().slice(0, 10);
+    const done = await createRequirement(lin, { title: '已完成事项', topicId: topic.id, ownerId: lin.actor.userId });
+    const active = await createRequirement(lin, { title: '进行事项', topicId: topic.id, ownerId: lin.actor.userId, dueDate: date(5) });
+    const late = await createRequirement(lin, { title: '逾期事项', topicId: topic.id, dueDate: date(-2) });
+    const cancelled = await createRequirement(lin, { title: '取消事项', topicId: topic.id });
+    await updateRequirement(lin, { id: done.id, status: 'done' });
+    await updateRequirement(lin, { id: active.id, status: 'in_progress' });
+    await updateRequirement(lin, { id: cancelled.id, status: 'cancelled', reason: '测试' });
+    const result = await overview(lin, { topicId: topic.id });
+    expect(result).not.toHaveProperty('people');
+    expect([result.done, result.total]).toEqual([1, 3]);
+    expect(result.completedRecently.map(r => r.id)).toContain(done.id);
+    expect(result.startedRecently.map(r => r.id)).toContain(active.id);
+    expect(result.upcoming.map(r => r.id)).toContain(active.id);
+    expect(result.upcoming.map(r => r.id)).not.toContain(late.id);
+    expect(result.overdue.map(r => r.id)).toContain(late.id);
+    const members = await overview(lin, { topicId: topic.id, groupBy: 'member' });
+    expect(members.people?.some(p => p.requirements.some(r => r.id === active.id))).toBe(true);
+  });
+
   it('零碎任务可以直接挂在 Topic 下，按 Topic 查得到', async () => {
     await createTopic(lin, { name: '账号与安全' });
     const task = await createTask(lin, { title: '修改用户协议条款', topicId: '账号与安全' });

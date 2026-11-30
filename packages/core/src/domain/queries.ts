@@ -17,6 +17,7 @@ import {
 } from '../contracts/enums.ts';
 import type {
   ActivityInput,
+  AggregateInput,
   HistoryInput,
   ListUsersInput,
   SearchInput,
@@ -61,11 +62,10 @@ function addDays(days: number): string {
 }
 
 /** 团队概览：不传 topicId 时覆盖全团队。 */
-export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Promise<TopicOverview> {
+export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'member' } = {}): Promise<TopicOverview> {
   const db = ctx.db;
   const scope = input.topicId ? await topicScope(db, (await resolveTopic(db, input.topicId)).id) : null;
   const requirementWhere: Prisma.RequirementWhereInput = {
-    status: { notIn: [...REQUIREMENT_CLOSED] },
     ...(scope ? { id: { in: scope.requirementIds } } : {}),
   };
   const taskWhere: Prisma.TaskWhereInput = {
@@ -73,7 +73,7 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
     ...(scope ? { id: { in: scope.taskIds } } : {}),
   };
   const [requirementRows, taskRows] = await Promise.all([
-    db.requirement.findMany({ where: requirementWhere, orderBy: { priority: 'asc' } }),
+    db.requirement.findMany({ where: requirementWhere, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
     db.task.findMany({ where: taskWhere, orderBy: { priority: 'asc' } }),
   ]);
   const [requirements, tasks] = await Promise.all([
@@ -89,13 +89,13 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
     people.set(user.id, created);
     return created;
   };
-  for (const r of requirements) {
+  if (input.groupBy === 'member') for (const r of requirements) {
     for (const owner of r.owners) {
       if (['in_progress', 'reviewing', 'ready', 'rolling_out'].includes(r.status)) personOf(owner).requirements.push(r);
       if (r.blocked) personOf(owner).blockedCount += 1;
     }
   }
-  for (const t of tasks) {
+  if (input.groupBy === 'member') for (const t of tasks) {
     for (const assignee of t.assignees) {
       if (['in_progress', 'to_review', 'reviewing'].includes(t.status)) personOf(assignee).tasks.push(t);
       if (t.blocked) personOf(assignee).blockedCount += 1;
@@ -104,10 +104,10 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
 
   const horizon = addDays(14);
   const upcoming = requirements
-    .filter((r) => r.dueDate && r.dueDate <= horizon)
+    .filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate >= addDays(0) && r.dueDate <= horizon)
     .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
   const blocked = [...requirements, ...tasks]
-    .filter((item) => item.blocked)
+    .filter((item) => item.blocked && !['done', 'cancelled'].includes(item.status))
     .sort((a, b) => (a.blockedAt ?? '').localeCompare(b.blockedAt ?? ''));
 
   const scopeFilter: NodeFilter = scope ? { OR: scope.filter } : {};
@@ -130,10 +130,31 @@ export async function overview(ctx: Ctx, input: { topicId?: string } = {}): Prom
     })
     .slice(0, 20);
 
+  const rowById = new Map(requirementRows.map((r) => [r.id, r]));
+  const buildProgress = (items: typeof requirements) => {
+    const eligible = items.filter((r) => r.status !== 'cancelled');
+    const done = eligible.filter((r) => r.status === 'done').length;
+    return {
+      requirements: items,
+      total: eligible.length, done,
+      completedRecently: items.filter((r) => r.status === 'done' && (rowById.get(r.id)?.actualDoneAt?.getTime() ?? 0) >= since.getTime()),
+      startedRecently: items.filter((r) => (rowById.get(r.id)?.actualStartAt?.getTime() ?? 0) >= since.getTime()),
+      overdue: items.filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate < addDays(0)),
+    };
+  };
+  const byTopic = new Map<string, typeof requirements>();
+  for (const r of requirements) {
+    const key = r.topic?.id ?? '';
+    byTopic.set(key, [...(byTopic.get(key) ?? []), r]);
+  }
+  const topicRows = input.topicId ? [] : await db.topic.findMany({ where: { archived: false }, orderBy: { name: 'asc' } });
+  for (const topic of topicRows) if (!byTopic.has(topic.id)) byTopic.set(topic.id, []);
+  if (tasks.some((t) => !t.topic) && !byTopic.has('')) byTopic.set('', []);
+  const topicRefs = new Map(topicRows.map((t) => [t.id, { id: t.id, name: t.name }]));
   return {
-    people: [...people.values()].sort(
-      (a, b) => b.tasks.length + b.requirements.length - (a.tasks.length + a.requirements.length),
-    ),
+    ...buildProgress(requirements),
+    topics: [...byTopic.entries()].map(([id, items]) => ({ topic: items[0]?.topic ?? topicRefs.get(id) ?? null, ...buildProgress(items) })),
+    ...(input.groupBy === 'member' ? { people: [...people.values()].sort((a, b) => a.user.name.localeCompare(b.user.name)) } : {}),
     blocked,
     upcoming,
     recentProgress: await toComments(db, progress),
@@ -284,4 +305,46 @@ export async function listUsers(ctx: Ctx, input: ListUsersInput = {}): Promise<U
     select: { id: true, name: true, avatarUrl: true },
     orderBy: { name: 'asc' },
   });
+}
+
+/** 批量读取跨 Topic 视图。筛选在组装后应用，成员和任务计数均为批量查询。 */
+export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
+  const [rr, tr] = await Promise.all([
+    ctx.db.requirement.findMany({ orderBy: { lastActivityAt: 'desc' } }),
+    input.includeTasks ? ctx.db.task.findMany({ orderBy: { lastActivityAt: 'desc' } }) : Promise.resolve([]),
+  ]);
+  const [rs, ts] = await Promise.all([toRequirementSummaries(ctx.db, rr), toTaskSummaries(ctx.db, tr)]);
+  const requirements = rs.map((r, i) => ({ ...r, actualStartAt: rr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: rr[i]!.actualDoneAt?.toISOString() ?? null }));
+  const tasks = ts.map((t, i) => ({ ...t, actualStartAt: tr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: tr[i]!.actualDoneAt?.toISOString() ?? null }));
+  const today = new Date().toISOString().slice(0, 10);
+  const matches = (item: (typeof requirements)[number] | (typeof tasks)[number]) => {
+    const closed = ['done', 'cancelled'].includes(item.status);
+    const start = ('plannedStartDate' in item && item.plannedStartDate) || item.actualStartAt || item.createdAt;
+    const end = (item.status === 'done' && item.actualDoneAt) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
+    return (!input.topicIds?.length || input.topicIds.includes(item.topic?.id ?? 'none')) &&
+      (!input.memberId || item.members.some((m) => m.user.id === input.memberId)) &&
+      (!input.mine || item.members.some((m) => m.user.id === ctx.actor.userId)) &&
+      (!input.role || item.members.some((m) => m.role === input.role)) &&
+      (!input.status?.length || input.status.includes(item.status)) &&
+      (!input.priority?.length || input.priority.includes(item.priority)) &&
+      (!input.type?.length || input.type.includes(item.type)) &&
+      (!input.overdue || (!!item.dueDate && item.dueDate < today && !closed)) &&
+      (!input.blocked || item.blocked) && (!input.unfinished || !closed) &&
+      (!input.query || item.title.toLocaleLowerCase().includes(input.query.toLocaleLowerCase())) &&
+      (!input.from || end.slice(0, 10) >= input.from) && (!input.to || start.slice(0, 10) <= input.to);
+  };
+  return { requirements: requirements.filter(matches), tasks: tasks.filter(matches) };
+}
+
+export async function boardSummary(ctx: Ctx, input: AggregateInput = {}) {
+  const data = await aggregate(ctx, { ...input, includeTasks: true });
+  const today = new Date().toISOString().slice(0, 10);
+  const items = [...data.requirements.map((x) => ({ ...x, nodeType: 'requirement' as const })), ...data.tasks.map((x) => ({ ...x, nodeType: 'task' as const }))];
+  const byStatus: Record<string, number> = {}, byTopic: Record<string, number> = {}, byPerson: Record<string, number> = {};
+  for (const item of items) {
+    byStatus[item.status] = (byStatus[item.status] ?? 0) + 1;
+    const topic = item.topic?.name ?? '未归类'; byTopic[topic] = (byTopic[topic] ?? 0) + 1;
+    for (const id of new Set(item.members.map((m) => m.user.id))) byPerson[id] = (byPerson[id] ?? 0) + 1;
+  }
+  return { byStatus, byTopic, ...(input.includePersonSummary ? { byPerson } : {}), overdue: items.filter((x) => x.dueDate && x.dueDate < today && !['done', 'cancelled'].includes(x.status)), blocked: items.filter((x) => x.blocked && !['done', 'cancelled'].includes(x.status)) };
 }

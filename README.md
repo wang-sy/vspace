@@ -84,3 +84,11 @@ deploy          Docker 部署
 ```
 
 需求和任务支持多个负责人或执行人、验收人和关联人，并可为每人填写职能角色。Agent 可用 `members` 整体设置或调用 `change_member` 增量调整；详情见 [Agent 接口](spec/04-agent-interface.md)。
+
+## 看板和甘特图
+
+侧栏的「看板」跨 Topic 展示需求或任务；可按 Topic、成员、角色、优先级、类型和关键词筛选，并可按 Topic、负责人或角色分泳道。拖动卡片更新状态，失败时显示服务端原因。Topic 页面也提供对应页签。甘特图按 Topic 或负责人展示需求及展开的任务；需求两端可调整计划开始和截止日期，任务可调整截止日期。筛选保存在链接中，可分享给其他团队成员。
+
+Agent 可调用 `board_summary` 获取状态、Topic 计数（传 `includePersonSummary: true` 可附带成员计数）和逾期、阻塞事项；`timeline` 获取需求和日期，传 `includeTasks: true` 包含任务，`from`、`to` 接受 `YYYY-MM-DD`。二者支持 `topicIds`、`memberId`、`role`、`status`、`priority`、`type`、`mine`、`overdue`、`blocked`、`unfinished`、`query` 筛选；同样可通过 `vspace call`、MCP 或 `/api/tools/:name` 调用。
+
+团队概览和周报默认围绕 Topic、需求进展与风险，不排名或比较成员；`get_dashboard` 只有明确传 `groupBy: "member"` 才返回成员工作列表。动态以事项为主语，操作人作为次要信息。
