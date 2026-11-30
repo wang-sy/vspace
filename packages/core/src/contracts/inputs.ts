@@ -58,6 +58,8 @@ export const updateTopicInput = z.object({
   archived: z.boolean().optional(),
 });
 
+export const mergeTopicsInput = z.object({ sourceIds: z.array(id).min(1).max(100), targetId: id });
+
 // ---------- 想法 ----------
 
 export const createIdeaInput = z.object({
@@ -103,13 +105,13 @@ export const listIdeasInput = z.object({
 // ---------- 需求 ----------
 
 const requirementFields = {
-  members: z.array(memberInput).max(100).optional().describe("成员整体替换"),
+  members: z.array(memberInput).max(100).optional().describe('成员整体替换；不能与旧成员字段同时使用'),
   description: markdown.optional(),
   topicId: z.string().nullable().optional().describe('Topic ID 或名称；null 表示未归类'),
   type: z.enum(REQUIREMENT_TYPES).optional(),
   priority: z.enum(PRIORITIES).optional(),
-  ownerId: userRef.nullable().optional(),
-  participantIds: z.array(userRef).max(50).optional().describe('参与人（整体替换）'),
+  ownerId: userRef.nullable().optional().describe('旧字段：替换全部负责人，null 清空；不能与 members 同时使用'),
+  participantIds: z.array(userRef).max(50).optional().describe('旧字段：替换全部关联人；不能与 members 同时使用'),
   tags: tagNames.optional(),
   chatId: z.string().trim().max(100).nullable().optional(),
   plannedStartDate: date.optional(),
@@ -128,6 +130,7 @@ export const updateRequirementInput = z.object({
   title: title.optional(),
   ...requirementFields,
   status: z.enum(REQUIREMENT_STATUSES).optional(),
+  openTasks: z.enum(['done', 'cancel', 'keep']).optional().describe('完成需求时未完成任务的处理方式'),
   blocked: z.boolean().optional(),
   blockedReason: z.string().trim().max(2000).optional().describe('标记阻塞时必填'),
   reason: reason.describe('变更原因：暂停、取消时必填；改计划时间时建议填写'),
@@ -136,6 +139,13 @@ export const updateRequirementInput = z.object({
     .optional()
     .describe('取消需求时一起取消的任务；不传则取消全部未完成任务'),
 });
+
+export const finishRequirementsInput = z.object({
+  ids: z.array(id).min(1).max(200).describe('需求 ID 或唯一标题'),
+  openTasks: z.enum(['done', 'cancel', 'keep']).default('keep'),
+  reason,
+});
+export type FinishRequirementsInput = z.infer<typeof finishRequirementsInput>;
 
 export const listRequirementsInput = z.object({
   topicId: noneOr(z.string()).optional().describe('Topic ID；传 none 查未归类的需求'),
@@ -159,7 +169,7 @@ export const listRequirementsInput = z.object({
 // ---------- 任务 ----------
 
 const taskFields = {
-  members: z.array(memberInput).max(100).optional().describe("成员整体替换"),
+  members: z.array(memberInput).max(100).optional().describe('成员整体替换；不能与旧成员字段同时使用'),
   description: markdown.optional(),
   requirementId: id.nullable().optional().describe('所属需求；填写后 Topic 跟随需求'),
   topicId: z
@@ -169,9 +179,10 @@ const taskFields = {
     .describe('Topic ID 或名称；只在没有需求时生效，null 表示不挂'),
   type: z.enum(TASK_TYPES).optional(),
   priority: z.enum(PRIORITIES).optional(),
-  assigneeId: userRef.nullable().optional(),
-  reviewerId: userRef.nullable().optional(),
+  assigneeId: userRef.nullable().optional().describe('旧字段：替换全部执行人，null 清空；不能与 members 同时使用'),
+  reviewerId: userRef.nullable().optional().describe('旧字段：替换全部验收人，null 清空；不能与 members 同时使用'),
   tags: tagNames.optional(),
+  plannedStartDate: date.optional().describe('计划开始日期'),
   dueDate: date.optional().describe('计划完成日期'),
 };
 
@@ -327,7 +338,7 @@ export const changeMemberInput = z.object({
 /** 跨 Topic 视图的共享筛选；日期使用 YYYY-MM-DD。 */
 export const aggregateInput = z.object({
   includePersonSummary: z.boolean().optional(),
-  topicIds: z.array(z.string()).optional(), memberId: z.string().optional(), role: z.string().optional(),
+  topicIds: z.array(z.string()).optional().describe('Topic ID 或名称的列表，none 表示未归类'), memberId: z.string().optional().describe('用户 ID 或唯一用户名'), role: z.string().optional(),
   status: z.array(z.string()).optional(), priority: z.array(z.string()).optional(), type: z.array(z.string()).optional(),
   mine: z.boolean().optional(), overdue: z.boolean().optional(), blocked: z.boolean().optional(),
   unfinished: z.boolean().optional(), query: z.string().optional(), includeTasks: z.boolean().optional(),

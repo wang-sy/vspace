@@ -63,6 +63,7 @@ export interface Topic extends TopicRef {
   owner: UserRef | null;
   chatId: string | null;
   archived: boolean;
+  mergedInto: TopicRef | null;
   counts: {
     activeRequirements: number;
     blocked: number;
@@ -91,6 +92,9 @@ export interface RequirementSummary extends Blocked {
   tags: TagRef[];
   plannedStartDate: string | null;
   dueDate: string | null;
+  actualStartAt: string | null;
+  actualDoneAt: string | null;
+  closedAt: string | null;
   delayCount: number;
   taskCounts: { total: number; done: number; open: number };
   createdAt: string;
@@ -143,6 +147,7 @@ export interface TaskSummary extends Blocked {
   reviewers: UserRef[];
   members: MemberRef[];
   tags: TagRef[];
+  plannedStartDate: string | null;
   dueDate: string | null;
   createdAt: string;
   lastActivityAt: string;
@@ -242,13 +247,15 @@ export interface OverviewProgress {
   requirements: RequirementSummary[];
   total: number;
   done: number;
+  statusCounts: Record<string, number>;
   completedRecently: RequirementSummary[];
   startedRecently: RequirementSummary[];
   overdue: RequirementSummary[];
 }
 
 export interface TopicOverview extends OverviewProgress {
-  topics: (OverviewProgress & { topic: TopicRef | null })[];
+  followUpTasks: TaskSummary[];
+  topics: (Pick<OverviewProgress, 'total' | 'done' | 'statusCounts'> & { topic: TopicRef | null })[];
   people?: PersonWork[];
   blocked: (RequirementSummary | TaskSummary)[];
   upcoming: RequirementSummary[];

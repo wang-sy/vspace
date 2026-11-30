@@ -62,6 +62,11 @@ export function apiRoutes(deps: Deps) {
     c.json(await core.listTopics(ctx(c), parseQuery(c, z.object({ includeArchived: z.boolean().optional() })))),
   );
   app.post('/topics', async (c) => c.json(await core.createTopic(ctx(c), await body(c, core.createTopicInput)), 201));
+  app.post('/topics/merge', async (c) => c.json(await core.mergeTopics(ctx(c), await body(c, core.mergeTopicsInput))));
+  app.get('/topics/:id/merge-preview', async (c) => {
+    ctx(c);
+    return c.json({ requirements: await deps.db.requirement.count({ where: { topicId: c.req.param('id') } }) });
+  });
   app.get('/topics/:id', async (c) => c.json(await core.getTopic(ctx(c), c.req.param('id'))));
   app.patch('/topics/:id', async (c) => c.json(await core.updateTopic(ctx(c), await bodyWithId(c, core.updateTopicInput))));
 
@@ -86,6 +91,9 @@ export function apiRoutes(deps: Deps) {
   app.get('/requirements', async (c) =>
     c.json(await core.listRequirements(ctx(c), parseQuery(c, core.listRequirementsInput))),
   );
+  app.post('/requirements/finish', async (c) => c.json(await core.finishRequirements(ctx(c), await body(c, core.finishRequirementsInput.extend({ openTasks: z.enum(['done', 'cancel', 'keep']) })))));
+  app.post('/requirements/:id/confirm-active', async (c) => c.json(await core.confirmRequirementActive(ctx(c), c.req.param('id'))));
+  app.get('/cleanup-candidates', async (c) => c.json(await core.listCleanupCandidates(ctx(c), parseQuery(c, z.object({ topicId: z.string().optional() })))));
   app.post('/requirements', async (c) =>
     c.json(await core.createRequirement(ctx(c), await body(c, core.createRequirementInput)), 201),
   );

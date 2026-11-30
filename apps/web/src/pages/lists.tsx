@@ -1,8 +1,6 @@
-import { MemberAvatars } from '../components/Members.tsx';
 // 需求 / 任务列表视图（含筛选、列表 / 看板），Topic 页和未归类页共用。
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
 import type { RequirementSummary, TaskSummary, TopicRef } from '@vspace/core/contracts';
 import {
   PRIORITIES,
@@ -16,12 +14,12 @@ import {
 } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useUsers } from '../lib/hooks.ts';
-import { shortDate } from '../lib/time.ts';
 import { Icon } from '../components/Icon.tsx';
 import { filterButton, Picker } from '../components/Picker.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { RequirementList, TaskList } from '../components/rows.tsx';
-import { BlockedMark, Button, Checkbox, cx, EmptyState, ErrorState, Loading, PriorityMark, Segmented, StatusDot } from '../components/ui.tsx';
+import { Button, Checkbox, cx, EmptyState, ErrorState, Loading, Segmented } from '../components/ui.tsx';
+import { isRecentlyClosed } from './progress-logic.ts';
 
 function MultiFilter({
   label,
@@ -59,10 +57,7 @@ function useUserOptions() {
   return (users.data ?? []).map((u) => ({ value: u.id, label: u.name }));
 }
 
-const BOARD: string[] = ['backlog', 'planned', 'in_progress', 'reviewing', 'ready', 'rolling_out', 'done'];
-
 export function RequirementsView({ topic }: { topic: TopicRef | null }) {
-  const [view, setView] = useState<'list' | 'board'>('list');
   const [status, setStatus] = useState<string[]>([]);
   const [type, setType] = useState<string[]>([]);
   const [priority, setPriority] = useState<string[]>([]);
@@ -73,12 +68,13 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
   const userOptions = useUserOptions();
   const quick = useQuickCreate();
   const q = useQuery({
-    queryKey: ['requirements', topic?.id ?? 'none', closed || view === 'board'],
-    queryFn: () =>
-      api.get<RequirementSummary[]>('/api/requirements', { topicId: topic?.id ?? 'none', includeClosed: closed || view === 'board', limit: 200 }),
+    queryKey: ['requirements', topic?.id ?? 'none', 'all'],
+    queryFn: async () =>
+      (await api.get<{ requirements: RequirementSummary[] }>('/api/aggregate', { topicIds: [topic?.id ?? 'none'] })).requirements,
   });
   const items = (q.data ?? []).filter(
     (r) =>
+      (closed || !['done', 'cancelled'].includes(r.status) || isRecentlyClosed(r.closedAt)) &&
       (!status.length || status.includes(r.status)) &&
       (!type.length || type.includes(r.type)) &&
       (!priority.length || priority.includes(r.priority)) &&
@@ -97,27 +93,17 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
         <MultiFilter label="成员" value={owner} onChange={setOwner} options={userOptions} />
         <MultiFilter label="角色" value={roles} onChange={setRoles} options={[...new Set((q.data ?? []).flatMap((r) => r.members.flatMap((m) => m.role ? [m.role] : [])))].map((role) => ({ value: role, label: role }))} />
         <Checkbox checked={blocked} onChange={setBlocked} label="只看阻塞" />
-        {view === 'list' && <Checkbox checked={closed} onChange={setClosed} label="含已结束" />}
-        <div className="ml-auto flex items-center gap-2">
-          <Segmented
-            value={view}
-            onChange={setView}
-            options={[
-              { value: 'list', label: '列表', icon: 'list' },
-              { value: 'board', label: '看板', icon: 'board' },
-            ]}
-          />
-        </div>
+        <Checkbox checked={closed} onChange={setClosed} label="显示全部已结束" />
+
       </div>
       {q.isLoading ? (
         <Loading />
       ) : q.isError ? (
         <ErrorState error={q.error} onRetry={() => void q.refetch()} />
-      ) : view === 'board' ? (
-        <Board items={items} />
       ) : (
         <RequirementList
           items={items}
+          selectable
           showTopic={false}
           empty={
             filtered ? (
@@ -133,44 +119,6 @@ export function RequirementsView({ topic }: { topic: TopicRef | null }) {
           }
         />
       )}
-    </div>
-  );
-}
-
-function Board({ items }: { items: RequirementSummary[] }) {
-  return (
-    <div className="-mx-4 overflow-x-auto px-4 pb-2 sm:-mx-8 sm:px-8">
-      <div className="flex gap-3">
-        {BOARD.map((s) => {
-          const col = items.filter((r) => r.status === s);
-          return (
-            <div key={s} className="w-64 shrink-0 rounded-lg bg-canvas p-2">
-              <div className="mb-2 flex items-center gap-2 px-1 text-[13px] font-medium text-ink-2">
-                <StatusDot status={s} />
-                {REQUIREMENT_STATUS_LABELS[s as keyof typeof REQUIREMENT_STATUS_LABELS]}
-                <span className="font-normal text-ink-3">{col.length}</span>
-              </div>
-              <div className="space-y-2">
-                {col.map((r) => (
-                  <Link key={r.id} to={`/requirements/${r.id}`} className="block rounded-md border border-line bg-white p-2.5 text-sm shadow-[0_1px_0_rgba(0,0,0,0.02)] hover:border-ink-3/40">
-                    <div className="line-clamp-2">{r.title}</div>
-                    <div className="mt-2 flex items-center gap-2 text-[12px] text-ink-3">
-                      <PriorityMark priority={r.priority} />
-                      {r.blocked && <BlockedMark reason={r.blockedReason} />}
-                      {r.taskCounts.total > 0 && <span>{r.taskCounts.done}/{r.taskCounts.total}</span>}
-                      {r.dueDate && <span>{shortDate(r.dueDate)}</span>}
-                      <span className="ml-auto">
-                        <MemberAvatars members={r.members} />
-                      </span>
-                    </div>
-                  </Link>
-                ))}
-                {col.length === 0 && <div className="px-1 py-3 text-center text-[12px] text-ink-3">空</div>}
-              </div>
-            </div>
-          );
-        })}
-      </div>
     </div>
   );
 }

@@ -27,6 +27,7 @@ export interface RecordOptions {
   body?: string;
   /** 自动推进：操作人记为"系统"，来源沿用触发它的那次操作。 */
   automatic?: boolean;
+  skipNotification?: boolean;
 }
 
 /** 写一条系统评论，并在同一事务里加入通知 outbox。 */
@@ -52,7 +53,7 @@ export async function recordEvent(
       createdAt: now,
     },
   });
-  await tx.outbox.create({ data: { commentId: comment.id } });
+  await tx.outbox.create({ data: { commentId: comment.id, status: options.skipNotification || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
   return comment;
 }
 

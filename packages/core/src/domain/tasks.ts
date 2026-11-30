@@ -4,7 +4,7 @@ import { TASK_CLOSED, type RequirementStatus, type TaskStatus, type Via } from '
 import type { CreateTaskInput, ListTasksInput, UpdateTaskInput } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
 import type { Actor, Ctx } from './context.ts';
-import { notFound } from './errors.ts';
+import { invalid, notFound } from './errors.ts';
 import { legacyMembers, replaceMembers } from './members.ts';
 import { ChangeSet, createdBy, modifiedBy, recordEvent, touch } from './journal.ts';
 import { linkedNodes } from './links.ts';
@@ -24,6 +24,10 @@ import { iso, isoOrNull, loadUsers, statusHistory, toTaskSummaries } from './vie
 export async function listTasks(ctx: Ctx, input: ListTasksInput = {}): Promise<TaskSummary[]> {
   const db = ctx.db;
   const and: Prisma.TaskWhereInput[] = [];
+  if (!input.includeClosed) {
+    const closedParents = await db.requirement.findMany({ where: { status: { in: ['done', 'cancelled'] } }, select: { id: true } });
+    and.push({ OR: [{ requirementId: null }, { requirementId: { notIn: closedParents.map((r) => r.id) } }] });
+  }
   if (input.requirementId === 'none') and.push({ requirementId: null });
   else if (input.requirementId) and.push({ requirementId: input.requirementId });
 
@@ -116,6 +120,8 @@ function taskStatusFields(current: Pick<Task, 'status' | 'actualStartAt'>, to: T
 }
 
 export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<TaskDetail> {
+  if (input.members !== undefined && (input.assigneeId !== undefined || input.reviewerId !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
+  if (input.plannedStartDate && input.dueDate && input.plannedStartDate > input.dueDate) throw invalid('计划开始日期不能晚于截止日期');
   const id = await ctx.db.$transaction(async (tx) => {
     const requirement = input.requirementId
       ? await tx.requirement.findUnique({ where: { id: input.requirementId } })
@@ -132,6 +138,7 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
         topicId: topic?.id ?? null,
         type: input.type ?? 'task',
         priority: input.priority ?? 'P2',
+        plannedStartDate: input.plannedStartDate ?? null,
         dueDate: input.dueDate ?? null,
         ...taskStatusFields({ status: 'todo', actualStartAt: null }, status, now),
         ...createdBy(ctx.actor),
@@ -153,9 +160,13 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
 }
 
 export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<TaskDetail> {
+  if (input.members !== undefined && (input.assigneeId !== undefined || input.reviewerId !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
   await ctx.db.$transaction(async (tx) => {
     const current = await tx.task.findUnique({ where: { id: input.id } });
     if (!current) throw notFound('任务');
+    const start = input.plannedStartDate === undefined ? current.plannedStartDate : input.plannedStartDate;
+    const due = input.dueDate === undefined ? current.dueDate : input.dueDate;
+    if (start && due && start > due) throw invalid('计划开始日期不能晚于截止日期');
     const now = new Date();
     const changes = new ChangeSet();
     const data: Prisma.TaskUncheckedUpdateInput = {};
@@ -183,6 +194,10 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
           ...(input.reviewerId !== undefined ? { reviewer: input.reviewerId ? [input.reviewerId] : [] } : {}),
         });
     if (memberDiff) changes.add('members', memberDiff.from, memberDiff.to);
+    if (input.plannedStartDate !== undefined) {
+      changes.add('plannedStartDate', current.plannedStartDate, input.plannedStartDate);
+      data.plannedStartDate = input.plannedStartDate;
+    }
     if (input.dueDate !== undefined) {
       changes.add('taskDueDate', current.dueDate, input.dueDate);
       data.dueDate = input.dueDate;
@@ -222,6 +237,13 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
     await touch(tx, 'task', current.id, now);
     if (statusChanged && updated.requirementId) {
       await advanceRequirement(tx, ctx.actor, updated, current.status);
+      if (!TASK_CLOSED.includes(current.status as typeof TASK_CLOSED[number]) && TASK_CLOSED.includes(updated.status as typeof TASK_CLOSED[number])) {
+        const requirement = await tx.requirement.findUnique({ where: { id: updated.requirementId } });
+        const remaining = await tx.task.count({ where: { requirementId: updated.requirementId, status: { notIn: [...TASK_CLOSED] } } });
+        if (requirement && !['done', 'cancelled'].includes(requirement.status) && remaining === 0) {
+          await recordEvent(tx, ctx.actor, { type: 'requirement', id: requirement.id }, { kind: 'changed', changes: [{ field: 'allTasksClosed', from: false, to: true }] }, { automatic: true, body: '任务已全部完成，是否完成该需求？' });
+        }
+      }
     }
   });
   return getTask(ctx, input.id);

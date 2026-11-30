@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import type { Topic } from '../contracts/dto.ts';
 import type { CreateTopicInput, UpdateTopicInput } from '../contracts/inputs.ts';
 import type { Ctx } from './context.ts';
-import { notFound } from './errors.ts';
+import { invalid, notFound } from './errors.ts';
 import { ChangeSet, createdBy, modifiedBy, recordEvent } from './journal.ts';
 import { namedUser, resolveOptionalUser } from './refs.ts';
 import { toTopics } from './views.ts';
@@ -77,4 +77,38 @@ export async function updateTopic(ctx: Ctx, input: UpdateTopicInput): Promise<To
     });
   });
   return getTopic(ctx, input.id);
+}
+
+/** 归属 Topic 的需求和独立任务原地迁移；想法模型本身不属于 Topic。 */
+export async function mergeTopics(ctx: Ctx, input: { sourceIds: string[]; targetId: string }) {
+  await ctx.db.$transaction(async (tx) => {
+    const target = await tx.topic.findUnique({ where: { id: input.targetId } });
+    if (!target || target.archived) throw invalid('目标 Topic 不存在或已归档');
+    const sources = await tx.topic.findMany({ where: { id: { in: [...new Set(input.sourceIds)] } } });
+    if (sources.length !== new Set(input.sourceIds).size) throw notFound('来源 Topic');
+    if (sources.some((s) => s.id === target.id)) throw invalid('不能将 Topic 合并到自身');
+    for (const source of sources) {
+      if (source.mergedIntoId === target.id) continue;
+      if (source.archived) throw invalid('来源 Topic 已归档或已合并');
+      const requirements = await tx.requirement.findMany({ where: { topicId: source.id } });
+      const tasks = await tx.task.findMany({ where: { topicId: source.id, requirementId: null } });
+      const childTasks = await tx.task.findMany({ where: { requirementId: { in: requirements.map((r) => r.id) } } });
+      const now = new Date();
+      for (const row of requirements) {
+        await tx.requirement.update({ where: { id: row.id }, data: { topicId: target.id, updatedAt: now, updatedById: ctx.actor.userId } });
+        await recordEvent(tx, ctx.actor, { type: 'requirement', id: row.id }, { kind: 'changed', changes: [{ field: 'topic', from: { id: source.id, name: source.name }, to: { id: target.id, name: target.name } }] }, { body: `从 ${source.name} 合并到 ${target.name}`, skipNotification: true });
+      }
+      for (const row of tasks) {
+        await tx.task.update({ where: { id: row.id }, data: { topicId: target.id, updatedAt: now, updatedById: ctx.actor.userId } });
+        await recordEvent(tx, ctx.actor, { type: 'task', id: row.id }, { kind: 'changed', changes: [{ field: 'topic', from: { id: source.id, name: source.name }, to: { id: target.id, name: target.name } }] }, { body: `从 ${source.name} 合并到 ${target.name}`, skipNotification: true });
+      }
+      // 子任务通过需求继承 Topic；归属虽无需单独更新，历史仍须记录。
+      for (const row of childTasks) {
+        await recordEvent(tx, ctx.actor, { type: 'task', id: row.id }, { kind: 'changed', changes: [{ field: 'topic', from: { id: source.id, name: source.name }, to: { id: target.id, name: target.name } }] }, { body: `从 ${source.name} 合并到 ${target.name}`, skipNotification: true });
+      }
+      await tx.topic.update({ where: { id: source.id }, data: { archived: true, mergedIntoId: target.id, description: `${source.description}${source.description ? '\n' : ''}已合并到 ${target.name}`, ...modifiedBy(ctx.actor, now) } });
+      await recordEvent(tx, ctx.actor, { type: 'topic', id: source.id }, { kind: 'changed', changes: [{ field: 'archived', from: false, to: true }] }, { body: `从 ${source.name} 合并到 ${target.name}`, skipNotification: true });
+    }
+  });
+  return getTopic(ctx, input.targetId);
 }

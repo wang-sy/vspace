@@ -1,10 +1,10 @@
 // Topic 页：概览 / 需求 / 任务 / 动态。
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import type { Comment, Topic } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
-import { useAction, useUpdate, useUsers } from '../lib/hooks.ts';
+import { useAction, useTopics, useUpdate, useUsers } from '../lib/hooks.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
@@ -13,11 +13,11 @@ import { Popover } from '../components/Picker.tsx';
 import { UserPicker } from '../components/pickers.tsx';
 import { useQuickCreate } from '../components/QuickCreate.tsx';
 import { Button, ErrorState, Input, Loading, PageHeader, Prop, Tabs, Textarea } from '../components/ui.tsx';
-import { RequirementsView, TasksView } from './lists.tsx';
+import { RequirementsView } from './lists.tsx';
 import { Board, Gantt } from './Aggregate.tsx';
 import { TeamOverview } from './overview.tsx';
 
-const TABS = ['overview', 'requirements', 'tasks', 'board', 'gantt', 'activity'] as const;
+const TABS = ['overview', 'requirements', 'board', 'gantt', 'activity'] as const;
 type Tab = (typeof TABS)[number];
 
 export function TopicPage() {
@@ -30,10 +30,23 @@ export function TopicPage() {
 
 function TopicView({ topic }: { topic: Topic }) {
   const [params, setParams] = useSearchParams();
-  const raw = params.get('tab') as Tab | null;
+  const rawTab = params.get('tab');
+  const raw = (rawTab === 'tasks' ? 'requirements' : rawTab) as Tab | null;
+  useEffect(() => {
+    if (rawTab === 'tasks') {
+      const next = new URLSearchParams(params);
+      next.set('tab', 'requirements');
+      setParams(next, { replace: true });
+    }
+  }, [rawTab, params, setParams]);
   const tab: Tab = raw && TABS.includes(raw) ? raw : 'overview';
   const quick = useQuickCreate();
   const [editing, setEditing] = useState(false);
+  const [merging, setMerging] = useState(false);
+  const [targetId, setTargetId] = useState('');
+  const topics = useTopics();
+  const allRequirements = useQuery({ queryKey: ['merge-count', topic.id], queryFn: () => api.get<{ requirements: number }>(`/api/topics/${topic.id}/merge-preview`), enabled: merging });
+  const merge = useAction((target: string) => api.post('/api/topics/merge', { sourceIds: [topic.id], targetId: target }));
   const update = useUpdate('topics', topic.id);
   const ref = { id: topic.id, name: topic.name };
 
@@ -49,15 +62,12 @@ function TopicView({ topic }: { topic: Topic }) {
         meta={
           <span>
             {topic.owner ? `负责人 ${topic.owner.name}` : '未指定负责人'}
-            {' · '}
-            {topic.counts.activeRequirements} 个未结束的需求 · {topic.counts.openTasks} 个未完成的任务
-            {topic.counts.blocked > 0 && <span className="text-red-600"> · {topic.counts.blocked} 个阻塞</span>}
           </span>
         }
         actions={
           <>
-            <Button variant="primary" icon="plus" onClick={() => quick(tab === 'tasks' ? 'task' : 'requirement', { topic: ref })}>
-              {tab === 'tasks' ? '新建任务' : '新建需求'}
+            <Button variant="primary" icon="plus" onClick={() => quick('requirement', { topic: ref })}>
+              新建需求
             </Button>
             <Popover
               width={180}
@@ -71,6 +81,7 @@ function TopicView({ topic }: { topic: Topic }) {
                   <button type="button" className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-line-2" onClick={() => { close(); setEditing(true); }}>
                     <Icon name="edit" size={14} /> 编辑 Topic
                   </button>
+                  {!topic.archived && <button type="button" className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-line-2" onClick={() => { close(); setMerging(true); }}>合并到…</button>}
                   <button type="button" className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-line-2" onClick={() => { close(); quick('task', { topic: ref }); }}>
                     <Icon name="check" size={14} /> 新建任务
                   </button>
@@ -85,14 +96,14 @@ function TopicView({ topic }: { topic: Topic }) {
       >
         {topic.description && <p className="mt-2 max-w-3xl text-sm whitespace-pre-wrap text-ink-2">{topic.description}</p>}
       </PageHeader>
+      {topic.mergedInto && <p className="rounded bg-amber-50 p-3 text-sm">已合并到 <Link className="text-accent-600 underline" to={`/topics/${topic.mergedInto.id}`}>{topic.mergedInto.name}</Link></p>}
       <div>
         <Tabs
           value={tab}
           onChange={(v) => setParams(v === 'overview' ? {} : { tab: v }, { replace: true })}
           tabs={[
             { value: 'overview', label: '概览' },
-            { value: 'requirements', label: '需求', count: topic.counts.activeRequirements },
-            { value: 'tasks', label: '任务', count: topic.counts.openTasks },
+            { value: 'requirements', label: '需求' },
             { value: 'board', label: '看板' },
             { value: 'gantt', label: '甘特' },
             { value: 'activity', label: '动态' },
@@ -101,11 +112,14 @@ function TopicView({ topic }: { topic: Topic }) {
       </div>
       {tab === 'overview' && <TeamOverview topicId={topic.id} />}
       {tab === 'requirements' && <RequirementsView topic={ref} />}
-      {tab === 'tasks' && <TasksView topic={ref} />}
       {tab === 'board' && <Board topicId={topic.id} />}
       {tab === 'gantt' && <Gantt topicId={topic.id} />}
       {tab === 'activity' && <TopicActivity topicId={topic.id} />}
       <EditTopicDialog topic={topic} open={editing} onClose={() => setEditing(false)} />
+      <Dialog open={merging} onClose={() => setMerging(false)} title="合并 Topic" footer={<><Button onClick={() => setMerging(false)}>取消</Button><Button variant="primary" disabled={!targetId || !allRequirements.data || merge.isPending} onClick={() => merge.mutate(targetId, { onSuccess: () => setMerging(false) })}>确认合并</Button></>}>
+        <p className="mb-3 text-sm">将移动 {allRequirements.data?.requirements ?? '…'} 个需求及独立任务，来源 Topic 将被归档。</p>
+        <select className="w-full rounded border border-line p-2" value={targetId} onChange={(e) => setTargetId(e.target.value)}><option value="">选择目标 Topic</option>{topics.data?.filter((t) => t.id !== topic.id).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select>
+      </Dialog>
     </Page>
   );
 }

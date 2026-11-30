@@ -85,7 +85,7 @@ export async function toRequirementSummaries(
   rows: Requirement[],
 ): Promise<RequirementSummary[]> {
   const ids = rows.map((r) => r.id);
-  const [members, topic, tags, taskGroups] = await Promise.all([
+  const [members, topic, tags, taskGroups, statusEvents] = await Promise.all([
     loadMembers(tx, 'requirement', ids),
     loadTopicRefs(tx, rows.map((r) => r.topicId)),
     loadTags(tx, 'requirement', ids),
@@ -94,13 +94,20 @@ export async function toRequirementSummaries(
       where: { requirementId: { in: ids } },
       _count: { _all: true },
     }),
+    tx.comment.findMany({ where: { nodeType: 'requirement', nodeId: { in: rows.filter((r) => REQUIREMENT_CLOSED.includes(r.status as RequirementStatus)).map((r) => r.id) }, kind: 'system' }, orderBy: { createdAt: 'desc' } }),
   ]);
+  const closedAt = new Map<string, Date>();
+  const statusById = new Map(rows.map((r) => [r.id, r.status]));
+  for (const entry of statusEvents) {
+    const event = parseEvent(entry.event);
+    if (!closedAt.has(entry.nodeId) && event?.kind === 'changed' && event.changes.some((c) => c.field === 'status' && c.to === statusById.get(entry.nodeId))) closedAt.set(entry.nodeId, entry.createdAt);
+  }
   const counts = new Map<string, { total: number; done: number; open: number }>();
   for (const group of taskGroups) {
     if (!group.requirementId) continue;
     const entry = counts.get(group.requirementId) ?? { total: 0, done: 0, open: 0 };
     const n = group._count._all;
-    if (group.status !== 'cancelled') entry.total += n;
+    entry.total += n;
     if (group.status === 'done') entry.done += n;
     if (!TASK_CLOSED.includes(group.status as TaskStatus)) entry.open += n;
     counts.set(group.requirementId, entry);
@@ -123,6 +130,9 @@ export async function toRequirementSummaries(
     ...blockedFields(r),
     createdAt: iso(r.createdAt),
     lastActivityAt: iso(r.lastActivityAt),
+    actualDoneAt: isoOrNull(r.actualDoneAt),
+    actualStartAt: isoOrNull(r.actualStartAt),
+    closedAt: isoOrNull(r.actualDoneAt && r.status === 'done' ? r.actualDoneAt : closedAt.get(r.id) ?? null),
   }));
 }
 
@@ -157,6 +167,7 @@ export async function toTaskSummaries(tx: Tx, rows: Task[]): Promise<TaskSummary
       assignee: members(t.id).find((m) => m.duty === 'owner')?.user ?? null,
       reviewer: members(t.id).find((m) => m.duty === 'reviewer')?.user ?? null,
       tags: tags(t.id),
+      plannedStartDate: t.plannedStartDate,
       dueDate: t.dueDate,
       ...blockedFields(t),
       createdAt: iso(t.createdAt),
@@ -195,7 +206,7 @@ export async function toTopics(tx: Tx, rows: TopicRow[]): Promise<Topic[]> {
     topicId: { in: ids },
     status: { notIn: [...REQUIREMENT_CLOSED] },
   };
-  const [user, requirements, directTasks] = await Promise.all([
+  const [user, requirements, directTasks, mergedInto] = await Promise.all([
     loadUsers(tx, rows.map((t) => t.ownerId)),
     tx.requirement.findMany({
       where: openRequirementWhere,
@@ -205,6 +216,7 @@ export async function toTopics(tx: Tx, rows: TopicRow[]): Promise<Topic[]> {
       where: { topicId: { in: ids }, requirementId: null, status: { notIn: [...TASK_CLOSED] } },
       select: { topicId: true, blocked: true },
     }),
+    loadTopicRefs(tx, rows.map((t) => t.mergedIntoId)),
   ]);
   const requirementTopic = new Map(requirements.map((r) => [r.id, r.topicId]));
   const requirementTasks = await tx.task.findMany({
@@ -238,6 +250,7 @@ export async function toTopics(tx: Tx, rows: TopicRow[]): Promise<Topic[]> {
     owner: user(t.ownerId),
     chatId: t.chatId,
     archived: t.archived,
+    mergedInto: mergedInto(t.mergedIntoId),
     counts: counts.get(t.id) ?? { activeRequirements: 0, blocked: 0, openTasks: 0 },
     createdAt: iso(t.createdAt),
     lastActivityAt: iso(t.lastActivityAt),

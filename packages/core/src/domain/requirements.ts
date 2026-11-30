@@ -12,6 +12,7 @@ import type {
   CreateRequirementInput,
   ListRequirementsInput,
   UpdateRequirementInput,
+  FinishRequirementsInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
 import type { Actor, Ctx } from './context.ts';
@@ -130,6 +131,7 @@ export async function createRequirement(
   ctx: Ctx,
   input: CreateRequirementInput,
 ): Promise<RequirementDetail> {
+  if (input.members !== undefined && (input.ownerId !== undefined || input.participantIds !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
   const id = await ctx.db.$transaction(async (tx) => {
     const topic = await resolveOptionalTopic(tx, input.topicId);
     const status = input.status ?? 'backlog';
@@ -187,6 +189,7 @@ export async function updateRequirement(
   ctx: Ctx,
   input: UpdateRequirementInput,
 ): Promise<RequirementDetail> {
+  if (input.members !== undefined && (input.ownerId !== undefined || input.participantIds !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
   await ctx.db.$transaction(async (tx) => {
     const current = await tx.requirement.findUnique({ where: { id: input.id } });
     if (!current) throw notFound('需求');
@@ -251,6 +254,15 @@ export async function updateRequirement(
 
     let cancelled = false;
     if (input.status !== undefined && input.status !== current.status) {
+      if (input.status === 'done') {
+        const open = await tx.task.findMany({ where: { requirementId: current.id, status: { notIn: [...TASK_CLOSED] } } });
+        if (open.length && !input.openTasks && ctx.actor.via !== 'agent') throw invalid(`还有 ${open.length} 个任务未完成，请指定处理方式`);
+        if (input.openTasks && input.openTasks !== 'keep') for (const task of open) {
+          const status = input.openTasks === 'done' ? 'done' : 'cancelled';
+          await tx.task.update({ where: { id: task.id }, data: { status, actualDoneAt: status === 'done' ? now : null, ...modifiedBy(ctx.actor, now) } });
+          await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, { kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }] });
+        }
+      }
       if ((input.status === 'paused' || input.status === 'cancelled') && !input.reason?.trim()) {
         throw invalid(input.status === 'paused' ? '暂停需求需要写明原因' : '取消需求需要写明原因');
       }
@@ -310,4 +322,70 @@ async function cancelOpenTasks(tx: Tx, actor: Actor, requirementId: string, only
     if (only && !only.includes(task.id)) continue;
     await cancelTask(tx, actor, task, '所属需求已取消');
   }
+}
+
+/** 一次事务完成一批需求，避免其中一个引用无效时发生部分更新。 */
+export async function finishRequirements(ctx: Ctx, input: FinishRequirementsInput) {
+  const result = await ctx.db.$transaction(async (tx) => {
+    const rows: Requirement[] = [];
+    for (const ref of [...new Set(input.ids)]) {
+      let row = await tx.requirement.findUnique({ where: { id: ref } });
+      if (!row) {
+        const matches = await tx.requirement.findMany({ where: { title: ref } });
+        if (matches.length !== 1) throw invalid(`需求标题无法唯一匹配：${ref}`);
+        row = matches[0]!;
+      }
+      if (!rows.some((r) => r.id === row!.id)) rows.push(row);
+    }
+    const kept: { id: string; title: string; openTasks: number }[] = [];
+    const now = new Date();
+    for (const row of rows) {
+      const tasks = await tx.task.findMany({ where: { requirementId: row.id, status: { notIn: [...TASK_CLOSED] } } });
+      if (input.openTasks === 'keep' && tasks.length) kept.push({ id: row.id, title: row.title, openTasks: tasks.length });
+      if (input.openTasks !== 'keep') for (const task of tasks) {
+        const status = input.openTasks === 'done' ? 'done' : 'cancelled';
+        await tx.task.update({ where: { id: task.id }, data: { status, actualDoneAt: status === 'done' ? now : null, ...modifiedBy(ctx.actor, now) } });
+        await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, { kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }], ...(input.reason ? { reason: input.reason } : {}) });
+      }
+      if (row.status !== 'done') {
+        await tx.requirement.update({ where: { id: row.id }, data: { ...statusSideEffects(row, 'done', now), ...modifiedBy(ctx.actor, now) } });
+        await recordEvent(tx, ctx.actor, { type: 'requirement', id: row.id }, { kind: 'changed', changes: [{ field: 'status', from: row.status, to: 'done' }], ...(input.reason ? { reason: input.reason } : {}) });
+        await touch(tx, 'requirement', row.id, now);
+      }
+    }
+    return { ids: rows.map((r) => r.id), kept };
+  });
+  return { requirements: await Promise.all(result.ids.map((id) => getRequirement(ctx, id))), keptOpenTasks: result.kept, ...(result.kept.length ? { warning: '部分需求仍有未完成任务' } : {}) };
+}
+
+/** 只返回可执行的收尾线索；至少有一个任务才匹配“任务全部关闭”。 */
+export async function listCleanupCandidates(ctx: Ctx, input: { topicId?: string } = {}) {
+  const topicId = input.topicId ? (await resolveTopic(ctx.db, input.topicId)).id : undefined;
+  const rows = await ctx.db.requirement.findMany({ where: { topicId, status: { notIn: [...REQUIREMENT_CLOSED] } }, orderBy: { lastActivityAt: 'asc' } });
+  const tasks = await ctx.db.task.findMany({ where: { requirementId: { in: rows.map((r) => r.id) } }, select: { requirementId: true, status: true } });
+  const now = Date.now();
+  const confirmations = await ctx.db.comment.findMany({ where: { nodeType: 'requirement', nodeId: { in: rows.map((r) => r.id) }, kind: 'system', body: '确认仍在进行', createdAt: { gte: new Date(now - 14 * 86400000) } }, select: { nodeId: true } });
+  const deferred = new Set(confirmations.map((c) => c.nodeId));
+  const summaries = await toRequirementSummaries(ctx.db, rows);
+  return rows.flatMap((row, i) => {
+    if (deferred.has(row.id)) return [];
+    const own = tasks.filter((t) => t.requirementId === row.id);
+    const reasons: string[] = [];
+    if (own.length && own.every((t) => isTaskClosed(t.status))) reasons.push('任务已全部完成或取消');
+    const idle = now - row.lastActivityAt.getTime();
+    if (['ready', 'rolling_out'].includes(row.status) && idle > 7 * 86400000) reasons.push('待上线或灰度中超过 7 天无活动');
+    if (row.status === 'in_progress' && idle > 14 * 86400000) reasons.push('进行中超过 14 天无活动');
+    return reasons.length ? [{ requirement: summaries[i]!, reasons }] : [];
+  });
+}
+
+export async function confirmRequirementActive(ctx: Ctx, id: string) {
+  await ctx.db.$transaction(async (tx) => {
+    const row = await tx.requirement.findUnique({ where: { id } });
+    if (!row) throw notFound('需求');
+    if (REQUIREMENT_CLOSED.includes(row.status as RequirementStatus)) throw invalid('已关闭的需求不能确认仍在进行');
+    await recordEvent(tx, ctx.actor, { type: 'requirement', id }, { kind: 'changed', changes: [] }, { body: '确认仍在进行' });
+    await touch(tx, 'requirement', id);
+  });
+  return getRequirement(ctx, id);
 }

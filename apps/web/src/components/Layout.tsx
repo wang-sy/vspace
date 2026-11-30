@@ -101,7 +101,7 @@ function Sidebar({ onNewTopic }: { onNewTopic: () => void }) {
         </div>
         <div className="space-y-0.5">
           {topics.data?.map((t) => (
-            <NavItem key={t.id} to={`/topics/${t.id}`} icon="hash" label={t.name} count={t.counts.activeRequirements} />
+            <NavItem key={t.id} to={`/topics/${t.id}`} icon="hash" label={t.name} />
           ))}
           {topics.data?.length === 0 && (
             <button type="button" onClick={onNewTopic} className="w-full px-2 py-1.5 text-left text-[13px] text-ink-3 hover:text-accent-600">

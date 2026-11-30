@@ -90,6 +90,7 @@ model Topic {
   ownerId        String?
   chatId         String?
   archived       Boolean  @default(false)
+  mergedIntoId   String?
   createdAt      DateTime @default(now())
   createdById    String
   createdVia     String
@@ -186,6 +187,7 @@ model Task {
   blockedAt      DateTime?
   assigneeId     String?
   reviewerId     String?
+  plannedStartDate String?
   dueDate        String?
   delayCount     Int       @default(0)
   actualStartAt  DateTime?

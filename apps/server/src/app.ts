@@ -28,6 +28,12 @@ export function createApp(deps: Deps) {
   app.route('/', oauthRoutes(deps));
   app.route('/', mcpRoutes(deps));
 
+  // 所有业务接口先认证，避免参数解析或新路由绕过身份检查。
+  app.use('/api/*', async (c, next) => {
+    ctxOf(c, deps.db);
+    await next();
+  });
+
   // CLI 通过同一张工具表调用全部能力。
   app.get('/api/tools', (c) => {
     ctxOf(c, deps.db);

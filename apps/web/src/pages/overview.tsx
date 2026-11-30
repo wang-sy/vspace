@@ -2,22 +2,20 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import type { PersonWork, TopicOverview, OverviewProgress, RequirementSummary } from '@vspace/core/contracts';
-import { REQUIREMENT_STATUS_LABELS, REQUIREMENT_STATUSES, TASK_STATUS_LABELS } from '@vspace/core/contracts';
+import type { PersonWork, TopicOverview, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
+import { REQUIREMENT_STATUS_LABELS, TASK_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
+import { followerGroups, followers, isActiveRequirement, isPendingRequirement, overviewSort } from './progress-logic.ts';
+import { useAction, useMe } from '../lib/hooks.ts';
+import { useFinishRequirements } from '../components/FinishRequirement.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { BlockedList } from '../components/rows.tsx';
 import { Avatar, EmptyState, ErrorState, Loading, PriorityMark, Section, StatusDot, Tabs } from '../components/ui.tsx';
 
-const active = (r: RequirementSummary) => ['in_progress', 'reviewing', 'ready', 'rolling_out'].includes(r.status);
-function Requirements({ items, empty }: { items: RequirementSummary[]; empty: string }) {
+function Requirements({ items, empty, tasks, today }: { items: RequirementSummary[]; empty: string; tasks: TaskSummary[]; today: string }) {
   if (!items.length) return <p className="text-sm text-ink-3">{empty}</p>;
-  return <ul className="divide-y divide-line rounded-lg border border-line bg-white">{items.map(r => <li key={r.id}><Link to={`/requirements/${r.id}`} className="block px-3 py-2 text-sm hover:bg-canvas"><span className="flex items-start gap-2"><StatusDot status={r.status}/><PriorityMark priority={r.priority}/><span className="min-w-0 flex-1 break-words">{r.title}</span></span><span className="mt-1 block pl-4 text-xs text-ink-3">{REQUIREMENT_STATUS_LABELS[r.status]} · 任务 {r.taskCounts.done}/{r.taskCounts.total}{r.dueDate ? ` · ${r.dueDate}` : ''}</span></Link></li>)}</ul>;
-}
-function Summary({ progress }: { progress: OverviewProgress }) {
-  const percentage = progress.total ? Math.round(progress.done * 100 / progress.total) : 0;
-  return <div><div className="flex justify-between text-sm"><span>整体完成度 {percentage}%</span><span className="text-ink-3">{progress.done}/{progress.total} 个需求</span></div><div className="my-2 h-2 rounded bg-line-2"><div className="h-2 rounded bg-accent-600" style={{ width: `${percentage}%` }}/></div><div className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-ink-3">{REQUIREMENT_STATUSES.map(status => { const count = progress.requirements.filter(r => r.status === status).length; return count ? <span key={status}>{REQUIREMENT_STATUS_LABELS[status]} {count}</span> : null; })}</div><p className="mt-2 text-xs text-ink-3">近 7 天完成 / 上线 {progress.completedRecently.length} · 新开始 {progress.startedRecently.length}</p></div>;
+  return <ul className="divide-y divide-line rounded-lg border border-line bg-white">{items.map(r => { const members = followers(r, tasks); return <li key={r.id}><Link to={`/requirements/${r.id}`} className="block px-3 py-2 text-sm hover:bg-canvas"><span className="flex min-w-0 items-center gap-2"><StatusDot status={r.status}/><PriorityMark priority={r.priority}/><span className="min-w-0 flex-1 truncate">{r.title}</span></span><span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 pl-4 text-xs text-ink-3"><span>{REQUIREMENT_STATUS_LABELS[r.status]} · 任务 {r.taskCounts.done}/{r.taskCounts.total}{r.dueDate && <> · <span className={r.dueDate < today && !['done', 'cancelled'].includes(r.status) ? 'text-red-600' : ''}>{r.dueDate}</span></>}</span><span className="flex min-w-0 flex-wrap items-center gap-2">{members.slice(0, 5).map(m => <span key={m.user.id} className="flex max-w-28 items-center gap-1"><Avatar user={m.user} size={18}/><span className="truncate">{m.user.name}</span><span className="shrink-0">{m.duty === 'owner' && r.members.some(o => o.duty === 'owner' && o.user.id === m.user.id) ? '负责' : m.role || '执行'}</span></span>)}{members.length > 5 && <span title={members.map(m => `${m.user.name} ${m.role || ''}`).join('、')}>+{members.length - 5}</span>}</span></span></Link></li>; })}</ul>;
 }
 export function TeamOverview({ topicId }: { topicId?: string }) {
   const [view, setView] = useState<'items' | 'member'>('items');
@@ -25,13 +23,26 @@ export function TeamOverview({ topicId }: { topicId?: string }) {
   return <div><Tabs value={view} onChange={setView} tabs={[{ value: 'items', label: '按事项' }, { value: 'member', label: '按成员' }]}/>{q.isLoading ? <Loading/> : q.isError || !q.data ? <ErrorState error={q.error} onRetry={() => void q.refetch()}/> : view === 'member' ? <Section title="按成员">{q.data.people?.length ? <div className="divide-y divide-line rounded-lg border border-line bg-white">{q.data.people.map(p => <Person key={p.user.id} p={p}/>)}</div> : <EmptyState compact title="暂无进行中的事项"/>}</Section> : <ProgressOverview overview={q.data} topicId={topicId}/>}</div>;
 }
 function ProgressOverview({ overview: o, topicId }: { overview: TopicOverview; topicId?: string }) {
+  const timezone = useMe().data?.timezone || 'Asia/Shanghai';
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const active = o.requirements.filter(isActiveRequirement).sort(overviewSort);
+  const pending = o.requirements.filter(isPendingRequirement).sort(overviewSort);
+  const groups = followerGroups(active, o.followUpTasks);
+  const list = (items: RequirementSummary[], empty: string) => <Requirements items={items} empty={empty} tasks={o.followUpTasks} today={today}/>;
   return <div className="grid grid-cols-1 gap-x-10 lg:grid-cols-[minmax(0,1fr)_300px]"><div className="min-w-0">
-    {topicId ? <Section title="进展摘要"><Summary progress={o}/></Section> : <Section title="Topic 进展">{o.topics.length ? <div className="grid gap-3 md:grid-cols-2">{o.topics.map(t => <div key={t.topic?.id ?? 'none'} className="rounded-lg border border-line bg-white p-4"><Link className="font-medium hover:text-accent-600" to={t.topic ? `/topics/${t.topic.id}` : '/unclassified'}>{t.topic?.name ?? '未归类'}</Link><div className="mt-3"><Summary progress={t}/></div><p className="mt-3 text-xs text-ink-2">重点：{t.requirements.filter(active).slice(0, 2).map(r => r.title).join('、') || '暂无'} </p><p className="mt-1 text-xs text-ink-3">临近上线 {o.upcoming.filter(r => r.topic?.id === t.topic?.id).length} · 逾期 {t.overdue.length} · 阻塞 {o.blocked.filter(r => r.topic?.id === t.topic?.id).length}</p></div>)}</div> : <EmptyState compact title="暂无需求"/>}</Section>}
-    <Section title="进行中的重点需求"><Requirements items={o.requirements.filter(active).slice(0, 8)} empty="暂无进行中的需求"/></Section>
-    <Section title="近 7 天完成 / 上线"><Requirements items={o.completedRecently} empty="近 7 天暂无完成的需求"/></Section>
-    <Section title="近 7 天新开始"><Requirements items={o.startedRecently} empty="近 7 天暂无新开始的需求"/></Section>
+    <Section title="跟进成员"><div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-ink-2">{[...groups].map(([role, members]) => <span key={role} className="flex flex-wrap items-center gap-1">{role}：{members.map(m => <span key={m.user.id} className="flex items-center gap-1"><Avatar user={m.user} size={20}/>{m.user.name}</span>)}</span>)}{!groups.size && '暂无跟进成员'}</div></Section>
+    <Section title="进行中的需求">{list(active, '暂无进行中的需求')}<details className="mt-4"><summary className="cursor-pointer text-sm font-medium">待开始</summary><div className="mt-2">{list(pending, '暂无待开始的需求')}</div></details></Section>
+    <Section title="近 7 天完成 / 上线">{list(o.completedRecently, '近 7 天暂无完成的需求')}</Section>
     <Section title="最近进展"><ActivityFeed items={o.recentProgress} empty="最近没有状态变化"/></Section>
-  </div><div className="min-w-0"><Section title="临近上线（未来 14 天）"><Requirements items={o.upcoming} empty="近期没有计划上线的需求"/></Section><Section title="已逾期"><Requirements items={o.overdue} empty="暂无逾期需求"/></Section><Section title="阻塞中">{o.blocked.length ? <BlockedList items={o.blocked}/> : <p className="text-sm text-ink-3">暂无阻塞事项</p>}</Section></div></div>;
+  </div><div className="min-w-0">{topicId && <CleanupCandidates topicId={topicId}/>}<Section title="临近上线（未来 14 天）">{list(o.upcoming, '近期没有计划上线的需求')}</Section><Section title="已逾期">{list(o.overdue, '暂无逾期需求')}</Section><Section title="阻塞中">{o.blocked.length ? <BlockedList items={o.blocked}/> : <p className="text-sm text-ink-3">暂无阻塞事项</p>}</Section></div></div>;
+}
+
+function CleanupCandidates({ topicId }: { topicId: string }) {
+  const [all, setAll] = useState(false);
+  const q = useQuery({ queryKey: ['cleanup-candidates', topicId], queryFn: () => api.get<{ requirement: RequirementSummary; reasons: string[] }[]>('/api/cleanup-candidates', { topicId }) });
+  const active = useAction((id: string) => api.post(`/api/requirements/${id}/confirm-active`, {}));
+  const finish = useFinishRequirements();
+  return <Section title="待收尾">{q.isError ? <button onClick={() => void q.refetch()}>加载失败，重试</button> : <div className="mt-2 space-y-3">{(all ? q.data : q.data?.slice(0, 5))?.map(({ requirement: r, reasons }) => <div key={r.id} className="rounded border border-line bg-white p-2 text-sm"><Link to={`/requirements/${r.id}`} className="font-medium">{r.title}</Link><p className="text-xs text-ink-3">{reasons.join('；')}</p><div className="mt-1 flex gap-3 text-xs"><button className="text-accent-600" onClick={() => finish.finish([r.id], r.taskCounts.open)}>完成</button><button onClick={() => active.mutate(r.id)}>仍在进行</button></div></div>)}{q.data && q.data.length > 5 && <button onClick={() => setAll(!all)} className="text-xs text-accent-600">{all ? '收起' : '查看全部'}</button>}{q.data?.length === 0 && <p className="text-xs text-ink-3">暂无待收尾事项</p>}</div>}{finish.dialog}</Section>;
 }
 
 function Person({ p }: { p: PersonWork }) {

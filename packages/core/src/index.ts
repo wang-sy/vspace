@@ -12,6 +12,9 @@ export {
   getRequirement,
   createRequirement,
   updateRequirement,
+  finishRequirements,
+  listCleanupCandidates,
+  confirmRequirementActive,
 } from './domain/requirements.ts';
 export { listTasks, getTask, createTask, updateTask } from './domain/tasks.ts';
 export { link, unlink } from './domain/links.ts';

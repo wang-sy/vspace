@@ -150,6 +150,9 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
   }
   if (event?.kind === 'changed') {
     for (const change of event.changes) {
+      if (node.type === 'requirement' && change.field === 'allTasksClosed' && change.to === true) {
+        for (const id of node.ownerIds) add(id, `${where}的任务已全部完成`);
+      }
       if (change.field === 'status' && change.to === 'to_review' && node.type === 'task') {
         for (const id of node.reviewerIds.length ? node.reviewerIds : node.upstreamOwnerIds) add(id, `${where}等你验收`);
       }

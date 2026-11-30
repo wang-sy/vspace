@@ -27,7 +27,7 @@ export const tools: Tool[] = [
   tool('timeline', '返回与指定日期范围有交集的需求及其日期；includeTasks 为 true 时同时返回任务。from 和 to 为 YYYY-MM-DD。', core.aggregateInput, (ctx, input) => core.aggregate(ctx, input)),
   tool(
     'get_dashboard',
-    '团队概览默认以 Topic 和事项进展为主，供周报使用；仅明确指定 groupBy=member 才返回成员视图。传 topicId 只看某个 Topic。',
+    '团队概览默认以事项进展为主，附未完成任务供展示跟进者；仅明确指定 groupBy=member 才返回按成员聚合的视图。传 topicId 只看某个 Topic。',
     z.object({ topicId: z.string().optional().describe('Topic ID；不传看全部'), groupBy: z.enum(['member']).optional().describe('仅明确需要按成员查看时传 member') }),
     (ctx, input) => core.overview(ctx, input),
   ),
@@ -52,6 +52,7 @@ export const tools: Tool[] = [
     core.listTopics(ctx, input),
   ),
   tool('get_topic', '查看一个 Topic 的详情。', byId('Topic'), (ctx, input) => core.getTopic(ctx, input.id)),
+  tool('merge_topics', '将来源 Topic 的需求和独立任务迁入目标 Topic，归档来源，不发送逐条通知。', core.mergeTopicsInput, (ctx, input) => core.mergeTopics(ctx, input)),
 
   // ---------- 想法 ----------
   tool('list_ideas', '列出想法池里的想法。默认不含已转需求和已关闭的。', core.listIdeasInput, (ctx, input) =>
@@ -89,14 +90,22 @@ export const tools: Tool[] = [
     byId('需求'),
     (ctx, input) => core.getRequirement(ctx, input.id),
   ),
+  tool('finish_requirements', '批量完成需求；openTasks 可选 done、cancel 或 keep，默认 keep 并提示保留的未完成任务。', core.finishRequirementsInput, (ctx, input) => core.finishRequirements(ctx, input)),
+  tool('list_cleanup_candidates', '列出待收尾需求和命中原因，可按 Topic 筛选。', z.object({ topicId: z.string().optional() }), (ctx, input) => core.listCleanupCandidates(ctx, input)),
   tool('create_requirement', '新建需求。Topic 拿不准可以不填，留在未归类。', core.createRequirementInput, (ctx, input) =>
     core.createRequirement(ctx, input),
   ),
   tool(
     'update_requirement',
-    '更新需求：任何字段、状态、阻塞。暂停和取消必须写原因；改预计上线日期建议写原因。',
+    '更新需求：任何字段、状态、阻塞。完成时 openTasks 可为 done、cancel、keep；默认 keep，未完成任务会在结果中保留。暂停和取消必须写原因。',
     core.updateRequirementInput,
-    (ctx, input) => core.updateRequirement(ctx, input),
+    async (ctx, input) => {
+      const requirement = await core.updateRequirement(ctx, input.status === 'done' ? { ...input, openTasks: input.openTasks ?? 'keep' } : input);
+      const open = requirement.tasks.filter((task) => !['done', 'cancelled'].includes(task.status)).length;
+      return input.status === 'done' && open > 0
+        ? { ...requirement, warning: `该需求仍有 ${open} 个未完成任务` }
+        : requirement;
+    },
   ),
 
   // ---------- 任务 ----------

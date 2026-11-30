@@ -1,8 +1,10 @@
 import { dutyLabel, MemberAvatars } from './Members.tsx';
 // 列表行：需求、任务、想法。行内可以直接改状态和执行人，点击进入详情。
 import type { ReactNode } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import type { IdeaSummary, MemberRef, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
+import type { IdeaSummary, MemberRef, RequirementDetail, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
 import { REQUIREMENT_TYPE_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useAction } from '../lib/hooks.ts';
@@ -11,6 +13,7 @@ import { useReasonDialog } from './Dialog.tsx';
 import { Icon } from './Icon.tsx';
 import { StatusPicker } from './pickers.tsx';
 import { Avatar, BlockedMark, cx, EmptyState, PriorityMark, StatusBadge, TagChip, Time } from './ui.tsx';
+import { useFinishRequirements } from './FinishRequirement.tsx';
 
 function Row({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
   const navigate = useNavigate();
@@ -88,21 +91,28 @@ export function RequirementList({
   showTopic = true,
   empty,
   userId,
+  selectable = false,
 }: {
   items: RequirementSummary[];
   showTopic?: boolean;
   empty?: ReactNode;
   userId?: string;
+  selectable?: boolean;
 }) {
   const { change, dialog } = useStatusChange('requirements');
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string[]>([]);
+  const finish = useFinishRequirements();
   if (!items.length) return <>{empty ?? <EmptyState compact title="暂无需求" />}</>;
   return (
     <div className="rounded-lg border border-line bg-white">
+      {selectable && selected.length > 0 && <button className="m-2 text-sm text-accent-600" onClick={() => { const chosen = items.filter((r) => selected.includes(r.id)); finish.finish(chosen.map((r) => r.id), chosen.reduce((n, r) => n + r.taskCounts.open, 0)); }}>批量完成</button>}
       {items.map((r) => {
         const closed = REQ_CLOSED.includes(r.status);
         return (
-          <Row key={r.id} to={`/requirements/${r.id}`}>
-            <StatusPicker compact type="requirement" value={r.status} onChange={(s) => change(r.id, s)} />
+          <div key={r.id}><Row to={`/requirements/${r.id}`}>
+            {selectable && <input aria-label={`选择${r.title}`} type="checkbox" checked={selected.includes(r.id)} onChange={(e) => setSelected((prev) => e.target.checked ? [...prev, r.id] : prev.filter((id) => id !== r.id))} />}
+            <StatusPicker compact type="requirement" value={r.status} onChange={(s) => s === 'done' ? finish.finish([r.id], r.taskCounts.open) : change(r.id, s)} />
             <div className="flex min-w-0 flex-1 items-center gap-2">
               <PriorityMark priority={r.priority} />
               {r.type === 'bug' && (
@@ -132,12 +142,22 @@ export function RequirementList({
             <Due date={r.dueDate} closed={closed} />
             <MyDuties members={r.members} userId={userId} type="requirement" />
             <MemberAvatars members={r.members} />
-          </Row>
+            {!closed && <button className="text-xs text-accent-600" onClick={() => finish.finish([r.id], r.taskCounts.open)}>完成</button>}
+            <button className="text-xs text-ink-3" onClick={() => setExpanded((prev) => prev.includes(r.id) ? prev.filter((id) => id !== r.id) : [...prev, r.id])}>{expanded.includes(r.id) ? '▾' : '▸'} 任务 {r.taskCounts.done}/{r.taskCounts.total}</button>
+          </Row>{expanded.includes(r.id) && <RequirementTasks id={r.id} closed={closed}/>}</div>
         );
       })}
       {dialog}
+      {finish.dialog}
     </div>
   );
+}
+
+function RequirementTasks({ id, closed }: { id: string; closed: boolean }) {
+  const q = useQuery({ queryKey: ['requirement', id], queryFn: () => api.get<RequirementDetail>(`/api/requirements/${id}`) });
+  const open = (q.data?.tasks ?? []).filter((t) => !TASK_CLOSED.includes(t.status));
+  const done = (q.data?.tasks ?? []).filter((t) => TASK_CLOSED.includes(t.status));
+  return <div className="ml-8 p-2">{q.isLoading && <span>加载中…</span>}{q.isError && <button onClick={() => void q.refetch()}>加载失败，重试</button>}{!closed && open.length > 0 && <TaskList items={open} showRequirement={false}/>} {done.length > 0 && <details><summary className="text-xs text-ink-3">已完成 {done.length} 项</summary><TaskList items={done} showRequirement={false}/></details>}</div>;
 }
 
 export function TaskList({

@@ -104,6 +104,9 @@ function TaskView({ t }: { t: TaskDetail }) {
         <Prop label="类型">
           <TypePicker kind="task" value={t.type} onChange={(type) => save({ type })} />
         </Prop>
+        <Prop label="计划开始">
+          <DatePicker value={t.plannedStartDate} onChange={(plannedStartDate) => save({ plannedStartDate })} />
+        </Prop>
         <Prop label="截止">
           <DatePicker value={t.dueDate} onChange={(dueDate) => save({ dueDate })} warnOverdue={t.status !== 'done' && t.status !== 'cancelled'} />
         </Prop>

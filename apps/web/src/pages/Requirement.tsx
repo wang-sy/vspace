@@ -1,8 +1,10 @@
 import { Members, memberPayload } from '../components/Members.tsx';
 // 需求详情：完整页面。左侧描述、任务和讨论，右侧属性。
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { RequirementDetail, RequirementStatus } from '@vspace/core/contracts';
+import { useFinishRequirements } from '../components/FinishRequirement.tsx';
 import { NODE_TYPE_LABELS, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useUpdate, type Patch } from '../lib/hooks.ts';
@@ -49,8 +51,12 @@ function RequirementView({ r }: { r: RequirementDetail }) {
   const [ask, reasonDialog] = useReasonDialog();
   const block = useBlockControl(r.blocked, save);
   const quick = useQuickCreate();
+  const finishControl = useFinishRequirements();
+  const openTasks = r.tasks.filter((t) => !['done', 'cancelled'].includes(t.status)).length;
+  const [dismissFinish, setDismissFinish] = useState(false);
 
   const changeStatus = (status: string) => {
+    if (status === 'done') { finishControl.finish([r.id], openTasks); return; }
     if (status === 'paused' || status === 'cancelled') {
       const open = r.tasks.filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
       ask({
@@ -86,6 +92,9 @@ function RequirementView({ r }: { r: RequirementDetail }) {
     <>
       <Breadcrumb items={crumbs} />
       <EditableTitle value={r.title} onSave={(title) => save({ title })} />
+      {!['done', 'cancelled'].includes(r.status) && <Button size="sm" onClick={() => finishControl.finish([r.id], openTasks)}>完成</Button>}
+      {r.status === 'done' && <Button size="sm" onClick={() => save({ status: 'in_progress' })}>重新打开</Button>}
+      {finishControl.dialog}
       <div className="mt-1 mb-5 text-[13px] text-ink-3">
         {r.createdBy?.name ?? '系统'} 创建于 <span title={fullTime(r.createdAt)}>{relativeTime(r.createdAt)}</span>
         {r.createdVia === 'agent' && <span className="ml-1">· 通过 Agent</span>}
@@ -95,6 +104,7 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const main = (
     <>
+      {!dismissFinish && !['done', 'cancelled'].includes(r.status) && r.tasks.length > 0 && openTasks === 0 && <div className="mb-4 rounded bg-amber-50 p-3 text-sm">任务已全部完成，是否完成该需求？ <button className="text-accent-600" onClick={() => finishControl.finish([r.id], 0)}>完成</button> <button onClick={() => setDismissFinish(true)}>还没完</button></div>}
       {r.blocked && <BlockedBanner reason={r.blockedReason} at={r.blockedAt} onClear={() => save({ blocked: false })} />}
       {r.openTasksAfterShipping > 0 && (
         <div className="mb-4 flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-800">

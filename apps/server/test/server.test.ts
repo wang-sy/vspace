@@ -50,6 +50,19 @@ describe('REST', () => {
     expect(await res.json()).toEqual({ error: { code: 'unauthorized', message: '请先登录' } });
   });
 
+  it('匿名业务接口统一返回 401', async () => {
+    const routes: [string, string][] = [
+      ['GET', '/api/member-roles'], ['GET', '/api/me'], ['PATCH', '/api/me'], ['GET', '/api/me/items'],
+      ...['users', 'topics', 'overview', 'aggregate', 'activity', 'search', 'ideas', 'requirements', 'tasks', 'tags', 'comments', 'history', 'tools', 'tokens'].map((x): [string, string] => ['GET', `/api/${x}`]),
+      ...['topics', 'ideas', 'requirements', 'tasks', 'members/change', 'links', 'links/remove', 'tags', 'tags/merge', 'comments', 'tools/missing', 'oauth/decision'].map((x): [string, string] => ['POST', `/api/${x}`]),
+      ...['topics', 'ideas', 'requirements', 'tasks', 'tags', 'comments'].map((x): [string, string] => ['PATCH', `/api/${x}/example`]),
+      ...['topics/example', 'ideas/example', 'requirements/example', 'tasks/example', 'tags/example/history', 'tags/example/items', 'comments/example', 'comments/example/versions', 'device/example', 'oauth/client'].map((x): [string, string] => ['GET', `/api/${x}`]),
+      ...['ideas/example/convert', 'comments/example/retract', 'comments/example/resolve', 'device/example/approve', 'device/example/deny'].map((x): [string, string] => ['POST', `/api/${x}`]),
+      ['DELETE', '/api/tokens/example'],
+    ];
+    for (const [method, path] of routes) expect((await app.request(path, { method })).status, `${method} ${path}`).toBe(401);
+  });
+
   it('creates and lists topics, requirements and tasks', async () => {
     const cookie = await login('alice');
     const topic = (await (await app.request('/api/topics', json(cookie, { name: '增长' }))).json()) as core.Topic;
@@ -69,6 +82,26 @@ describe('REST', () => {
     expect(task.status).toBe(201);
     const unclassified = (await (await app.request('/api/tasks?topicId=none', json(cookie))).json()) as unknown[];
     expect(unclassified).toHaveLength(0);
+  });
+
+  it('任务日期通过 REST 与工具接口校验', async () => {
+    const cookie = await login('日期测试');
+    const created = await app.request('/api/tasks', json(cookie, { title: '排期任务', plannedStartDate: '2026-12-01', dueDate: '2026-12-10' }));
+    const task = (await created.json()) as core.TaskDetail;
+    expect(task.plannedStartDate).toBe('2026-12-01');
+    const bad = await app.request(`/api/tasks/${task.id}`, json(cookie, { dueDate: '2026-11-30' }, 'PATCH'));
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: { message: string } }).error.message).toContain('计划开始日期不能晚于截止日期');
+    const updated = await app.request('/api/tools/update_task', json(cookie, { id: task.id, plannedStartDate: '2026-12-02' }));
+    expect(((await updated.json()) as core.TaskDetail).plannedStartDate).toBe('2026-12-02');
+  });
+
+  it('校验错误使用中文说明', async () => {
+    const cookie = await login('校验成员');
+    const tooLong = await app.request('/api/requirements', json(cookie, { title: '长'.repeat(201) }));
+    expect(((await tooLong.json()) as { error: { message: string } }).error.message).toContain('标题不能超过 200 字');
+    const invalidStatus = await app.request('/api/requirements', json(cookie, { title: '事项', status: 'invalid' }));
+    expect(((await invalidStatus.json()) as { error: { message: string } }).error.message).toContain('状态取值无效');
   });
 
   it('returns 404 for unknown resources', async () => {
@@ -252,6 +285,16 @@ describe('notifications', () => {
 });
 
 describe('聚合接口和 Agent 工具', () => {
+  it('Agent 直接完成需求时提示保留的未完成任务', async () => {
+    const cookie = await login('工具测试成员');
+    const requirement = await (await app.request('/api/requirements', json(cookie, { title: '工具完成示例' }))).json() as core.RequirementDetail;
+    await app.request('/api/tasks', json(cookie, { title: '待处理任务', requirementId: requirement.id }));
+    const response = await app.request('/api/tools/update_requirement', json(cookie, { id: requirement.id, status: 'done' }));
+    expect(response.status).toBe(200);
+    const result = await response.json() as { warning?: string; tasks: { status: string }[] };
+    expect(result.warning).toContain('1 个未完成任务');
+    expect(result.tasks[0]?.status).toBe('todo');
+  });
   it('概览默认不返回成员列表，仅明确选择成员时返回', async () => {
     const cookie = await login('虚构测试用户');
     const normal = await app.request('/api/overview', json(cookie));

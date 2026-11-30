@@ -45,9 +45,17 @@ export function ctxOf(c: AppContext, db: Db): Ctx {
 
 /** 把 zod 校验错误整理成一句中文。 */
 export function zodMessage(error: ZodError): string {
-  return error.issues
-    .map((issue) => (issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message))
-    .join('；');
+  const names: Record<string, string> = { title: '标题', status: '状态', priority: '优先级', type: '类型', reason: '原因', description: '描述', name: '名称' };
+  return error.issues.map((issue) => {
+    const key = String(issue.path.at(-1) ?? '');
+    const field = names[key] ?? (key || '参数');
+    if (issue.code === 'invalid_enum_value') return `${field}取值无效，可选：${issue.options.join('、')}`;
+    if (issue.code === 'too_big') return issue.type === 'string' ? `${field}不能超过 ${issue.maximum} 字` : `${field}不能超过 ${issue.maximum} 项`;
+    if (issue.code === 'too_small') return issue.type === 'string' ? `${field}至少需要 ${issue.minimum} 字` : `${field}至少需要 ${issue.minimum} 项`;
+    if (issue.code === 'invalid_type') return `${field}格式不正确${issue.received === 'undefined' ? '，请填写' : ''}`;
+    if (issue.code === 'invalid_string') return `${field}格式不正确`;
+    return /[一-鿿]/.test(issue.message) ? issue.message : `${field}不符合要求`;
+  }).join('；');
 }
 
 const DOMAIN_STATUS: Record<DomainError['code'], ContentfulStatusCode> = {

@@ -45,7 +45,10 @@ export async function loadMembers(tx: Tx, type: MemberNode, ids: string[]) {
 export async function legacyMembers(tx: Tx, type: MemberNode, id: string, changes: Partial<Record<'owner' | 'reviewer' | 'member', string[]>>) {
   const existing = await tx.member.findMany({ where: { nodeType: type, nodeId: id } });
   const members: MemberInput[] = existing.filter((m) => changes[m.duty as keyof typeof changes] === undefined).map((m) => ({ user: m.userId, duty: m.duty as MemberInput['duty'], role: m.role }));
-  for (const [duty, users] of Object.entries(changes)) for (const user of users) members.push({ user, duty: duty as MemberInput['duty'] });
+  for (const [duty, users] of Object.entries(changes)) for (const ref of users) {
+    const user = await resolveUser(tx, ref);
+    members.push({ user: user.id, duty: duty as MemberInput['duty'], role: existing.find((m) => m.userId === user.id && m.duty === duty)?.role });
+  }
   return replaceMembers(tx, type, id, members);
 }
 
@@ -64,9 +67,20 @@ export async function changeMember(ctx: Ctx, input: {
     const existing = rows.find((m) => m.userId === user.id && m.duty === input.duty);
     if (input.action === 'add' && existing) throw invalid('成员已存在');
     if (input.action !== 'add' && !existing) throw invalid('成员不存在');
-    const members: MemberInput[] = rows.filter((m) => m !== existing).map((m) => ({ user: m.userId, duty: m.duty as MemberInput['duty'], role: m.role }));
-    if (input.action !== 'remove') members.push({ user: user.id, duty: input.newDuty ?? input.duty, role: input.role === undefined ? existing?.role : input.role });
-    const diff = await replaceMembers(tx, type, id, members);
+    const duty = input.newDuty ?? input.duty;
+    const role = input.role === undefined ? existing?.role ?? null : input.role?.trim() || null;
+    memberInput.parse({ user: user.id, duty, role });
+    if (type === 'requirement' && duty === 'reviewer' && input.action !== 'remove') throw invalid('需求不能设置验收人');
+    if (input.action !== 'remove' && duty !== input.duty && rows.some((m) => m.userId === user.id && m.duty === duty)) throw invalid('成员已存在');
+    const where = { nodeType_nodeId_userId_duty: { nodeType: type, nodeId: id, userId: user.id, duty: input.duty } };
+    if (input.action === 'add') await tx.member.create({ data: { nodeType: type, nodeId: id, userId: user.id, duty, role } });
+    else if (input.action === 'remove') await tx.member.delete({ where });
+    else await tx.member.update({ where, data: { duty, role } });
+    const after = await tx.member.findMany({ where: { nodeType: type, nodeId: id }, orderBy: [{ userId: 'asc' }, { duty: 'asc' }] });
+    rows.sort((a, b) => a.userId.localeCompare(b.userId) || a.duty.localeCompare(b.duty));
+    const users = await loadUsers(tx, [...rows.map((m) => m.userId), ...after.map((m) => m.userId)]);
+    const label = (m: { userId: string; duty: string; role: string | null }) => ({ id: `${m.userId}:${m.duty}`, name: `${users(m.userId)?.name ?? m.userId} · ${m.duty === 'owner' ? (type === 'task' ? '执行人' : '负责人') : m.duty === 'reviewer' ? '验收人' : '关联人'}${m.role ? ` · ${m.role}` : ''}` });
+    const diff = JSON.stringify(rows.map(label)) === JSON.stringify(after.map(label)) ? null : { from: rows.map(label), to: after.map(label) };
     if (diff) {
       await recordEvent(tx, ctx.actor, input.node, { kind: 'changed', changes: [{ field: 'members', ...diff }] });
       await touch(tx, type, id);

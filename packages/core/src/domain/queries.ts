@@ -25,7 +25,7 @@ import type {
 import type { Tx } from '../db.ts';
 import type { Ctx } from './context.ts';
 import { parseEvent } from './journal.ts';
-import { getNodeRef, resolveTopic } from './refs.ts';
+import { getNodeRef, resolveTopic, resolveUser } from './refs.ts';
 import {
   iso,
   loadUsers,
@@ -57,29 +57,43 @@ async function topicScope(tx: Tx, topicId: string) {
 
 const DAY = 24 * 3600 * 1000;
 
-function addDays(days: number): string {
-  return new Date(Date.now() + days * DAY).toISOString().slice(0, 10);
+function dateInZone(date: Date, timezone: string): string {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: timezone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
+  catch { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
+}
+async function timezoneFor(ctx: Ctx): Promise<string> {
+  const user = await ctx.db.user.findUnique({ where: { id: ctx.actor.userId }, select: { timezone: true } });
+  return user?.timezone || 'Asia/Shanghai';
+}
+async function todayFor(ctx: Ctx): Promise<string> { return dateInZone(new Date(), await timezoneFor(ctx)); }
+function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 }
 
 /** 团队概览：不传 topicId 时覆盖全团队。 */
 export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'member' } = {}): Promise<TopicOverview> {
   const db = ctx.db;
   const scope = input.topicId ? await topicScope(db, (await resolveTopic(db, input.topicId)).id) : null;
-  const requirementWhere: Prisma.RequirementWhereInput = {
-    ...(scope ? { id: { in: scope.requirementIds } } : {}),
-  };
+  const closedRequirements = await db.requirement.findMany({ where: { status: { in: [...REQUIREMENT_CLOSED] } }, select: { id: true } });
+  const since = new Date(Date.now() - 7 * DAY);
+  const scopeWhere: Prisma.RequirementWhereInput = scope ? { id: { in: scope.requirementIds } } : {};
   const taskWhere: Prisma.TaskWhereInput = {
     status: { notIn: [...TASK_CLOSED] },
+    OR: [{ requirementId: null }, { requirementId: { notIn: closedRequirements.map((r) => r.id) } }],
     ...(scope ? { id: { in: scope.taskIds } } : {}),
   };
-  const [requirementRows, taskRows] = await Promise.all([
-    db.requirement.findMany({ where: requirementWhere, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
+  const [requirementRows, taskRows, counts] = await Promise.all([
+    db.requirement.findMany({ where: scopeWhere, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
     db.task.findMany({ where: taskWhere, orderBy: { priority: 'asc' } }),
+    db.requirement.groupBy({ by: ['topicId', 'status'], where: scopeWhere, _count: { _all: true } }),
   ]);
-  const [requirements, tasks] = await Promise.all([
+  const [allRequirements, tasks] = await Promise.all([
     toRequirementSummaries(db, requirementRows),
     toTaskSummaries(db, taskRows),
   ]);
+
+  // Unknown historical close dates remain visible instead of guessing from activity.
+  const requirements = allRequirements.filter((r) => !REQUIREMENT_CLOSED.includes(r.status) || !r.closedAt || new Date(r.closedAt) >= since);
 
   const people = new Map<string, PersonWork>();
   const personOf = (user: UserRef) => {
@@ -102,16 +116,16 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
     }
   }
 
-  const horizon = addDays(14);
+  const today = await todayFor(ctx);
+  const horizon = addDays(today, 14);
   const upcoming = requirements
-    .filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate >= addDays(0) && r.dueDate <= horizon)
+    .filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate >= today && r.dueDate <= horizon)
     .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? ''));
   const blocked = [...requirements, ...tasks]
     .filter((item) => item.blocked && !['done', 'cancelled'].includes(item.status))
     .sort((a, b) => (a.blockedAt ?? '').localeCompare(b.blockedAt ?? ''));
 
   const scopeFilter: NodeFilter = scope ? { OR: scope.filter } : {};
-  const since = new Date(Date.now() - 7 * DAY);
   const progressRows = await db.comment.findMany({
     where: { ...scopeFilter, kind: 'system', createdAt: { gte: since } },
     orderBy: { createdAt: 'desc' },
@@ -131,15 +145,18 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
     .slice(0, 20);
 
   const rowById = new Map(requirementRows.map((r) => [r.id, r]));
-  const buildProgress = (items: typeof requirements) => {
-    const eligible = items.filter((r) => r.status !== 'cancelled');
-    const done = eligible.filter((r) => r.status === 'done').length;
+  const buildProgress = (items: typeof requirements, topicId?: string | null) => {
+    const selected = topicId === undefined ? counts : counts.filter((c) => c.topicId === topicId);
+    const statusCounts: Record<string, number> = {};
+    for (const c of selected) statusCounts[c.status] = (statusCounts[c.status] ?? 0) + c._count._all;
+    const total = selected.filter((c) => c.status !== 'cancelled').reduce((n, c) => n + c._count._all, 0);
+    const done = statusCounts.done ?? 0;
     return {
       requirements: items,
-      total: eligible.length, done,
+      total, done, statusCounts,
       completedRecently: items.filter((r) => r.status === 'done' && (rowById.get(r.id)?.actualDoneAt?.getTime() ?? 0) >= since.getTime()),
       startedRecently: items.filter((r) => (rowById.get(r.id)?.actualStartAt?.getTime() ?? 0) >= since.getTime()),
-      overdue: items.filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate < addDays(0)),
+      overdue: items.filter((r) => !REQUIREMENT_CLOSED.includes(r.status) && r.dueDate && r.dueDate < today),
     };
   };
   const byTopic = new Map<string, typeof requirements>();
@@ -153,7 +170,8 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
   const topicRefs = new Map(topicRows.map((t) => [t.id, { id: t.id, name: t.name }]));
   return {
     ...buildProgress(requirements),
-    topics: [...byTopic.entries()].map(([id, items]) => ({ topic: items[0]?.topic ?? topicRefs.get(id) ?? null, ...buildProgress(items) })),
+    followUpTasks: tasks,
+    topics: [...byTopic.entries()].map(([id, items]) => { const { total, done, statusCounts } = buildProgress(items, id || null); return { topic: items[0]?.topic ?? topicRefs.get(id) ?? null, total, done, statusCounts }; }),
     ...(input.groupBy === 'member' ? { people: [...people.values()].sort((a, b) => a.user.name.localeCompare(b.user.name)) } : {}),
     blocked,
     upcoming,
@@ -164,13 +182,15 @@ export async function overview(ctx: Ctx, input: { topicId?: string; groupBy?: 'm
 export async function myItems(ctx: Ctx): Promise<MyItems> {
   const db = ctx.db;
   const me = ctx.actor.userId;
+  const closedRequirements = await db.requirement.findMany({ where: { status: { in: [...REQUIREMENT_CLOSED] } }, select: { id: true } });
+  const activeParent: Prisma.TaskWhereInput = { OR: [{ requirementId: null }, { requirementId: { notIn: closedRequirements.map((r) => r.id) } }] };
   const memberships = await db.member.findMany({ where: { userId: me } });
   const ids = (type: string, duty?: string) => memberships.filter((m) => m.nodeType === type && (!duty || m.duty === duty)).map((m) => m.nodeId);
   const [toReview, doing, owned, blockedTasks, ideas] = await Promise.all([
-    db.task.findMany({ where: { id: { in: ids('task', 'reviewer') }, status: { in: ['to_review', 'reviewing'] } }, orderBy: { lastActivityAt: 'desc' } }),
-    db.task.findMany({ where: { id: { in: ids('task') }, status: { notIn: [...TASK_CLOSED] } }, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
+    db.task.findMany({ where: { ...activeParent, id: { in: ids('task', 'reviewer') }, status: { in: ['to_review', 'reviewing'] } }, orderBy: { lastActivityAt: 'desc' } }),
+    db.task.findMany({ where: { ...activeParent, id: { in: ids('task') }, status: { notIn: [...TASK_CLOSED] } }, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
     db.requirement.findMany({ where: { id: { in: ids('requirement') }, status: { notIn: [...REQUIREMENT_CLOSED] } }, orderBy: [{ priority: 'asc' }, { lastActivityAt: 'desc' }] }),
-    db.task.findMany({ where: { id: { in: ids('task') }, blocked: true, status: { notIn: [...TASK_CLOSED] } } }),
+    db.task.findMany({ where: { ...activeParent, id: { in: ids('task') }, blocked: true, status: { notIn: [...TASK_CLOSED] } } }),
     db.idea.findMany({ where: { proposerId: me, status: { notIn: [...IDEA_CLOSED] } }, orderBy: { lastActivityAt: 'desc' } }),
   ]);
 
@@ -309,6 +329,8 @@ export async function listUsers(ctx: Ctx, input: ListUsersInput = {}): Promise<U
 
 /** 批量读取跨 Topic 视图。筛选在组装后应用，成员和任务计数均为批量查询。 */
 export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
+  const [timezone, member, topics] = await Promise.all([timezoneFor(ctx), input.memberId ? resolveUser(ctx.db, input.memberId) : null, Promise.all((input.topicIds ?? []).map(async (ref) => ref === 'none' ? ref : (await resolveTopic(ctx.db, ref)).id))]);
+  const today = dateInZone(new Date(), timezone);
   const [rr, tr] = await Promise.all([
     ctx.db.requirement.findMany({ orderBy: { lastActivityAt: 'desc' } }),
     input.includeTasks ? ctx.db.task.findMany({ orderBy: { lastActivityAt: 'desc' } }) : Promise.resolve([]),
@@ -316,13 +338,12 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
   const [rs, ts] = await Promise.all([toRequirementSummaries(ctx.db, rr), toTaskSummaries(ctx.db, tr)]);
   const requirements = rs.map((r, i) => ({ ...r, actualStartAt: rr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: rr[i]!.actualDoneAt?.toISOString() ?? null }));
   const tasks = ts.map((t, i) => ({ ...t, actualStartAt: tr[i]!.actualStartAt?.toISOString() ?? null, actualDoneAt: tr[i]!.actualDoneAt?.toISOString() ?? null }));
-  const today = new Date().toISOString().slice(0, 10);
   const matches = (item: (typeof requirements)[number] | (typeof tasks)[number]) => {
     const closed = ['done', 'cancelled'].includes(item.status);
     const start = ('plannedStartDate' in item && item.plannedStartDate) || item.actualStartAt || item.createdAt;
     const end = (item.status === 'done' && item.actualDoneAt) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
-    return (!input.topicIds?.length || input.topicIds.includes(item.topic?.id ?? 'none')) &&
-      (!input.memberId || item.members.some((m) => m.user.id === input.memberId)) &&
+    return (!input.topicIds?.length || topics.includes(item.topic?.id ?? 'none')) &&
+      (!input.memberId || item.members.some((m) => m.user.id === member?.id)) &&
       (!input.mine || item.members.some((m) => m.user.id === ctx.actor.userId)) &&
       (!input.role || item.members.some((m) => m.role === input.role)) &&
       (!input.status?.length || input.status.includes(item.status)) &&
@@ -331,14 +352,14 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
       (!input.overdue || (!!item.dueDate && item.dueDate < today && !closed)) &&
       (!input.blocked || item.blocked) && (!input.unfinished || !closed) &&
       (!input.query || item.title.toLocaleLowerCase().includes(input.query.toLocaleLowerCase())) &&
-      (!input.from || end.slice(0, 10) >= input.from) && (!input.to || start.slice(0, 10) <= input.to);
+      (!input.from || (end.length > 10 ? dateInZone(new Date(end), timezone) : end) >= input.from) && (!input.to || (start.length > 10 ? dateInZone(new Date(start), timezone) : start) <= input.to);
   };
   return { requirements: requirements.filter(matches), tasks: tasks.filter(matches) };
 }
 
 export async function boardSummary(ctx: Ctx, input: AggregateInput = {}) {
   const data = await aggregate(ctx, { ...input, includeTasks: true });
-  const today = new Date().toISOString().slice(0, 10);
+  const today = await todayFor(ctx);
   const items = [...data.requirements.map((x) => ({ ...x, nodeType: 'requirement' as const })), ...data.tasks.map((x) => ({ ...x, nodeType: 'task' as const }))];
   const byStatus: Record<string, number> = {}, byTopic: Record<string, number> = {}, byPerson: Record<string, number> = {};
   for (const item of items) {
