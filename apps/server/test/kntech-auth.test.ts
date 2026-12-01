@@ -2,6 +2,7 @@ import { createTestDb } from '@vspace/core/testing';
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.ts';
 import { buildKntechConfig } from '../src/auth/kntech.ts';
+import { issueApiToken } from '../src/auth/session.ts';
 import { sha256 } from '../src/auth/crypto.ts';
 import { loadConfig } from '../src/config.ts';
 import { NoopAdapter } from '../src/im/adapter.ts';
@@ -65,12 +66,40 @@ it('rejects forged headers, anonymous/API-key requests, cross-site exchange, fre
   expect(fetch).not.toHaveBeenCalled();
 });
 
-it('fails closed for a nonmember, other identity provider, expired login, ambiguous binding or unavailable issuer', async () => {
+it('provisions a verified user outside the roster and allows web and agent collaboration', async () => {
+  const claims = { ...user, sub: 'ku_new', email: 'new@other.example' };
+  const login = async (email: string) => {
+    verifyAs({ expiresAt, user: { ...claims, email } });
+    const res = await app.request('/auth/kntech', post('kntech_auth_token=' + jwt));
+    expect(res.status).toBe(200);
+    return res.headers.get('set-cookie')!.split(';')[0]!;
+  };
+  const cookie = await login(claims.email);
+  const me = await (await app.request('/api/me', { headers: { cookie } })).json() as { id: string; name: string };
+  expect(me.name).toBe(claims.name);
+  const again = await login('renamed@other.example');
+  expect(await (await app.request('/api/me', { headers: { cookie: again } })).json()).toMatchObject({ id: me.id });
+  const created = await app.request('/api/topics', {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New member topic' }),
+  });
+  expect(created.ok).toBe(true);
+  const topic = await created.json() as { id: string };
+  const add = (path: string, data: object) => app.request(path, {
+    method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(data),
+  });
+  const requirement = await add('/api/requirements', { title: 'Plan release', topicId: topic.id });
+  expect(requirement.status).toBe(201);
+  const { id } = await requirement.json() as { id: string };
+  expect((await add('/api/tasks', { title: 'Verify release', requirementId: id })).status).toBe(201);
+  const token = await issueApiToken({ db, im, config: { ...config, kntech } }, { userId: me.id, kind: 'cli', clientName: 'test' });
+  const list = await app.request('/api/topics', { headers: { authorization: 'Bearer ' + token.accessToken } });
+  expect(await list.json()).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'New member topic' })]));
+});
+
+it('fails closed for another identity provider, expired login, ambiguous binding or unavailable issuer', async () => {
   const send = () => app.request('/auth/kntech', post('kntech_auth_token=' + jwt));
-  for (const claim of [{ ...user, email: 'else@work.example' }, { ...user, email: 'member@other.example' }, { ...user, provider: 'dev' }]) {
-    verifyAs({ expiresAt, user: claim });
-    expect((await send()).status).toBe(403);
-  }
+  verifyAs({ expiresAt, user: { ...user, provider: 'dev' } });
+  expect((await send()).status).toBe(403);
   verifyAs({ expiresAt: '2020-01-01T00:00:00Z', user });
   expect((await send()).status).toBe(401);
   verifyAs({}, 503);

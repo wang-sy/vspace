@@ -31,8 +31,12 @@ export function authRoutes(deps: Deps) {
     if (!kntech) throw new HttpError(404, 'not_found', '未配置企业登录');
     if (c.req.header('origin') !== new URL(deps.config.publicUrl).origin) throw new HttpError(403, 'origin', '请从当前工作区登录。');
     const member = await verifyKntechMember(kntech, getCookie(c, kntech.cookie));
-    const user = await deps.db.user.findUnique({ where: { imUserId: member.imUserId }, select: { id: true } });
-    if (!user) throw new HttpError(403, 'not_member', '此工作区中尚无对应的团队成员。');
+    const user = await deps.db.user.upsert({
+      where: { imUserId: member.imUserId },
+      create: { imUserId: member.imUserId, name: member.name },
+      update: { imUserId: member.imUserId },
+      select: { id: true },
+    });
     await startSession(c, deps, user.id, member.expires);
     c.header('Cache-Control', 'no-store');
     return c.json({ ok: true });

@@ -79,7 +79,12 @@ export async function rotateApiToken(deps: Deps, refreshToken: string): Promise<
 
 function memberScope(deps: Deps) {
   const kntech = deps.config.kntech;
-  return kntech ? { user: { imUserId: { in: kntech.members.map(m => m.imUserId) } } } : {};
+  return kntech ? {
+    user: { OR: [
+      { imUserId: { startsWith: kntech.accountPrefix } },
+      { imUserId: { in: kntech.members.map(m => m.imUserId) } },
+    ] },
+  } : {};
 }
 
 async function actorFromBearer(deps: Deps, token: string): Promise<Actor | null> {

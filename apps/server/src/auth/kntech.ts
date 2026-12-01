@@ -35,7 +35,7 @@ export function buildKntechConfig(env: 'prod' | 'dev', input: unknown) {
       registered.add(kind + ':' + value);
     }
   }
-  return { ...endpoints[env], members, emailDomains };
+  return { ...endpoints[env], members, emailDomains, accountPrefix: `kntech:${env}:` };
 }
 
 export function loadKntechConfig(env: NodeJS.ProcessEnv, publicUrl: string) {
@@ -47,7 +47,7 @@ export function loadKntechConfig(env: NodeJS.ProcessEnv, publicUrl: string) {
   if (url.protocol !== 'https:' || !url.hostname.endsWith('.knoffice.tech') || devHost !== (environment === 'dev')) {
     throw new Error('KNTech 登录需要使用同环境的 HTTPS 企业域名');
   }
-  if (!env.AUTH_KNTECH_MEMBERS_FILE) throw new Error('KNTech 登录需要 AUTH_KNTECH_MEMBERS_FILE');
+  if (!env.AUTH_KNTECH_MEMBERS_FILE) return buildKntechConfig(environment, { members: [] });
   const data = readFileSync(env.AUTH_KNTECH_MEMBERS_FILE, 'utf8');
   let input: unknown;
   try { input = JSON.parse(data); } catch { throw new Error('KNTech 登录名册不是有效的 JSON'); }
@@ -57,7 +57,7 @@ export function loadKntechConfig(env: NodeJS.ProcessEnv, publicUrl: string) {
 const identity = z.object({
   expiresAt: z.string().datetime({ offset: true }),
   user: z.object({
-    provider: z.literal('feishu'), sub: identifier, providerUserId: identifier.optional(), email: z.string().optional(),
+    provider: z.literal('feishu'), sub: identifier, name: z.string().nullish(), providerUserId: identifier.nullish(), email: z.string().nullish(),
   }),
 });
 const denied = () => new HttpError(403, 'not_member', '当前企业账号未获此工作区授权，请联系管理员核对成员身份。');
@@ -91,8 +91,13 @@ export async function verifyKntechMember(config: KntechConfig, token: string | u
     m.subject === user.sub || (m.providerUserId && m.providerUserId === user.providerUserId) || (m.emailSha256 && m.emailSha256 === digest),
   );
   const [matched] = matches;
-  if (matches.length !== 1 || !matched) throw denied();
-  if ((matched.subject && matched.subject !== user.sub) ||
-      (matched.providerUserId && matched.providerUserId !== user.providerUserId)) throw denied();
-  return { imUserId: matched.imUserId, expires };
+  if (matches.length > 1 || (matched?.subject && matched.subject !== user.sub) ||
+      (matched?.providerUserId && matched.providerUserId !== user.providerUserId)) throw denied();
+
+  // Keep historical bindings. A new account uses the issuer's stable subject, independent of email and display name.
+  return {
+    imUserId: matched?.imUserId ?? config.accountPrefix + sha256(user.sub),
+    name: user.name?.trim() || email || user.sub,
+    expires,
+  };
 }
