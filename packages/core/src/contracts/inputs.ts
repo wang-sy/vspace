@@ -1,4 +1,4 @@
-// 每个写操作和查询的输入 schema。REST 校验、MCP 工具参数、CLI 都使用这里的定义。
+// 每个写操作和查询的输入 schema。REST 校验和 CLI 都使用这里的定义。
 import { z } from 'zod';
 import {
   IDEA_STATUSES,

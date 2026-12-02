@@ -1,4 +1,4 @@
-// 对外返回的数据形状。REST、MCP、CLI 和网页共用这些类型。
+// 对外返回的数据形状。REST、CLI 和网页共用这些类型。
 // 所有时间都是 ISO 8601 UTC 字符串；计划类日期是 YYYY-MM-DD。
 
 import type {

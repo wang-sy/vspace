@@ -1,6 +1,6 @@
 export type DomainErrorCode = 'not_found' | 'invalid' | 'forbidden' | 'conflict';
 
-/** 领域层抛出的可预期错误；REST 和 MCP 把它翻译成对应的状态码和提示。 */
+/** 领域层抛出的可预期错误；HTTP 接口把它翻译成对应的状态码和提示。 */
 export class DomainError extends Error {
   readonly code: DomainErrorCode;
 

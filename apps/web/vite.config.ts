@@ -4,7 +4,7 @@ import { defineConfig } from 'vite';
 import { agentDownloads } from './agent-downloads.ts';
 
 const server = process.env.VSPACE_SERVER ?? 'http://localhost:8787';
-const proxied = ['/api', '/auth', '/mcp', '/oauth/authorize', '/oauth/token', '/oauth/register', '/.well-known'];
+const proxied = ['/api', '/auth', '/mcp', '/oauth', '/.well-known'];
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), agentDownloads()],

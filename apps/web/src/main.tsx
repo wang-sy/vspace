@@ -7,7 +7,7 @@ import './styles.css';
 import { AppLayout } from './components/Layout.tsx';
 import { Toaster } from './components/toast.tsx';
 import { ApiError } from './lib/api.ts';
-import { ConsentPage, DevicePage, LoginPage } from './pages/auth.tsx';
+import { DevicePage, LoginPage } from './pages/auth.tsx';
 import { IdeasPage } from './pages/Ideas.tsx';
 import { IdeaPage } from './pages/Idea.tsx';
 import { BoardPage, GanttPage } from './pages/Aggregate.tsx';
@@ -37,7 +37,6 @@ createRoot(document.getElementById('root')!).render(
         <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/device" element={<DevicePage />} />
-          <Route path="/oauth/consent" element={<ConsentPage />} />
           <Route element={<AppLayout />}>
             <Route index element={<Navigate to="/mine" replace />} />
             <Route path="/ideas" element={<IdeasPage />} />

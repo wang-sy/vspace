@@ -4,16 +4,15 @@
 
 - 唯一身份是团队 IM 的用户。身份提供方通过适配层接入，第一个实现是飞书（以 open_id 标识）。
 - 网页登录：IM 的 OAuth。
-- MCP：采用 HTTP 传输，用 OAuth 授权，授权页走 IM 登录。
 - CLI：设备码登录，在浏览器里用 IM 账号确认。
 - 只有部署方团队的成员可以登录；团队外的人不能登录，也看不到任何内容。
 - 每次写操作都记录操作人；通过 Agent 写入的，还要记录客户端名称。
 
-## 能力清单（MCP 工具）
+## CLI 操作目录
 
-MCP 和 CLI 使用同一份工具目录、参数和领域逻辑。网页复用领域逻辑，并提供首次授权、飞书身份关联和访问令牌管理。实际可用参数以当前服务器的工具目录为准。
+常用操作有独立的 CLI 命令，全量操作都可通过 `vspace call <操作名>` 访问。网页复用领域逻辑，并提供首次授权、飞书身份关联和访问令牌管理。实际可用参数以当前服务器的工具目录为准。
 
-| 能力 | MCP 工具 |
+| 能力 | CLI 操作名 |
 |---|---|
 | 本人身份、时区和通知 | `get_me` / `update_my_settings` |
 | 查成员与实际使用的职能 | `list_users` / `list_member_roles` |
@@ -48,13 +47,13 @@ MCP 和 CLI 使用同一份工具目录、参数和领域逻辑。网页复用�
 
 ## Skill
 
-站点「设置」提供同一版本的 [Skill](../packages/skill/SKILL.md)、CLI 安装包和 MCP 接入命令。固定下载路径是 `/downloads/vspace/SKILL.md` 和 `/downloads/vspace/vspace-cli.tgz`。
+站点「设置」提供同一版本的 [Skill](../packages/skill/SKILL.md)、CLI 安装包和设备码登录指引。固定下载路径是 `/downloads/vspace/SKILL.md` 和 `/downloads/vspace/vspace-cli.tgz`。
 
 团队可在项目指引中约定自动同步。Agent 先读取原事项和验收条件，在实际开工、交付、受阻、交接或验收变化时更新同一个事项。评论保存产物入口、已核实结果及下一步，状态变动由系统留痕。只读查询按用户指定的窗口和范围取证。具体的状态、通知、重试和收尾规则见 Skill。
 
 ## 参数与返回值
 
-CLI 的 `tools describe <工具名>` 和 MCP 的 `tools/list` 提供输入结构。返回对象未标注的字段不应作为下一次调用的参数。未知字段会触发错误。
+`vspace tools describe <操作名>` 提供输入结构、调用示例和成功响应的 JSON Schema。失败时 CLI 返回非零退出码，`--json` 模式将结构化错误写入标准错误。返回对象未标注的字段不应作为下一次调用的参数。未知字段会触发错误。
 
 `list_requirements`、`list_tasks` 和 `list_ideas` 默认返回当前页数组。传 `withPageInfo:true` 会得到 `items`、`offset`、`limit`、`hasMore`、`nextOffset`。每页最多 200 条。CLI 的 `--all` 表示包含已结束事项，完整遍历用 `--page-info` 和 `--offset`。
 

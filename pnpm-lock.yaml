@@ -58,6 +58,10 @@ importers:
       zod:
         specifier: ^3.25.0
         version: 3.25.76
+    devDependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   apps/web:
     dependencies:

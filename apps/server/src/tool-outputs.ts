@@ -1,6 +1,5 @@
 // Describe the stable fields agents use to navigate these views. Each DTO can add fields.
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 
 const text = z.string();
@@ -44,10 +43,7 @@ const results: Record<string, z.ZodTypeAny> = {
   }).passthrough(),
 };
 
-export function toolOutput(name: string): NonNullable<Tool['outputSchema']> {
-  const envelope = z.object({
-    result: (results[name] ?? z.unknown()).optional(),
-    error: z.object({ code: text, message: text }).optional(),
-  });
-  return { ...toJsonSchemaCompat(envelope), type: 'object', oneOf: [{ required: ['result'] }, { required: ['error'] }] };
+/** The CLI prints the successful HTTP response body directly, including top-level arrays. */
+export function toolOutput(name: string) {
+  return toJsonSchemaCompat(results[name] ?? z.unknown());
 }

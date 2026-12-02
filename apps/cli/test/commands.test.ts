@@ -22,6 +22,12 @@ const server = createServer(async (req, res) => {
     '/api/tools': catalog,
     '/api/tools/list_requirements': input.withPageInfo ? { items: [], hasMore: true, nextOffset: 2 } : [],
     '/api/tools/update_requirement': { title: '发布', status: input.status, warning: '保留 1 个未完成任务' },
+    '/api/tools/get_task': { id: input.id, title: '修复登录', description: '既有任务', status: 'todo' },
+    '/api/tools/list_comments': [{ id: 'c2', body: '复验步骤', replies: [{ id: 'c3', body: '好' }] }],
+    '/api/tools/get_activity': {
+      items: [{ id: 'c2', node: { id: 't1', title: '修复登录' }, body: '复验步骤', createdAt: '2026-05-07T12:00:00Z', author: { name: '验收人' } }],
+      offset: input.offset ?? 0, limit: input.limit ?? 1, hasMore: true, nextOffset: Number(input.offset ?? 0) + 1,
+    },
     '/api/tools/list_my_items': { toReview: [], doingTasks: [], ownedRequirements: [], blocked: { tasks: [], requirements: [] },
       ideas: [{ title: '改进登录提示', id: 'i1' }], mentions: [{ id: 'c1', node: { title: '应用登录' }, author: { name: '小王' }, body: '准备验收' }] },
   };
@@ -95,4 +101,57 @@ it('keeps board and timeline defaults explicit and shows close warnings and ment
   const mine = await run(['mine']);
   expect(mine.out).toContain('改进登录提示');
   expect(mine.out).toContain('准备验收');
+});
+
+it('shows common workflows first and keeps every command discoverable without making a request', async () => {
+  const count = requests.length;
+  const overview = await run(['--help']);
+  expect(overview.out).toContain('vspace help all');
+  expect(overview.out).toContain('mine');
+  expect(overview.out).not.toContain('topic archive');
+  expect((await run(['help', 'all'])).out).toMatch(/topic archive[\s\S]*call/);
+  expect((await run(['block', '--help'])).out).toContain('--reason');
+  expect((await run(['activity', '--help'])).out).toContain('--include-replies');
+  expect(requests.length).toBe(count);
+});
+
+it('adds threaded discussion to task details on request without marking it read', async () => {
+  const start = requests.length;
+  const detail = await run(['show', 'task', 't1', '--include-comments', '--json']);
+  expect(detail.code).toBe(0);
+  expect(JSON.parse(detail.out)).toMatchObject({ id: 't1', title: '修复登录', description: '既有任务', status: 'todo',
+    comments: [{ id: 'c2', replies: [{ id: 'c3' }] }] });
+  expect(requests.slice(start).map(r => r.url).sort()).toEqual(['/api/tools/get_task', '/api/tools/list_comments']);
+  expect(requests.slice(start).find(r => r.url.endsWith('list_comments'))?.input).toEqual({ node: { type: 'task', id: 't1' }, markRead: false });
+  expect(JSON.parse((await run(['show', 'task', 't1', '--json'])).out)).not.toHaveProperty('comments');
+  expect(requests.at(-1)).toEqual({ url: '/api/tools/get_task', input: { id: 't1' } });
+});
+
+it('sets and clears blocking independently of status and rejects a missing reason before writing', async () => {
+  const count = requests.length;
+  for (const args of [['block', 'task', 't1'], ['block', 'task', 't1', '--reason', '  '], ['block', 'idea', 'i1', '--reason', '未确认']]) {
+    const failure = await run([...args, '--json']);
+    expect(failure.code).toBe(1);
+    expect(JSON.parse(failure.err).error.code).toBe('invalid_arguments');
+  }
+  expect(requests.length).toBe(count);
+  expect((await run(['block', 'task', 't1', '--reason', '等测试环境', '--json'])).code).toBe(0);
+  expect(requests.at(-1)).toEqual({ url: '/api/tools/update_task', input: { id: 't1', blocked: true, blockedReason: '等测试环境' } });
+  expect((await run(['unblock', 'req', 'r1', '--json'])).code).toBe(0);
+  expect(requests.at(-1)).toEqual({ url: '/api/tools/update_requirement', input: { id: 'r1', blocked: false } });
+});
+
+it('reads paginated activity with its scope, date window and replies', async () => {
+  const args = ['activity', '--topic', 'topic1', '--from', '2026-05-01', '--to', '2026-05-07', '--include-replies', '--limit', '1', '--offset', '2'];
+  const result = await run([...args, '--json']);
+  expect(result.code).toBe(0);
+  expect(JSON.parse(result.out)).toMatchObject({ offset: 2, limit: 1, hasMore: true, nextOffset: 3, items: [{ id: 'c2' }] });
+  expect(requests.at(-1)).toEqual({ url: '/api/tools/get_activity', input: {
+    topicId: 'topic1', from: '2026-05-01', to: '2026-05-07', includeReplies: true, limit: 1, offset: 2,
+  } });
+  const readable = await run(args);
+  expect(readable.out).toContain('修复登录');
+  expect(readable.out).toContain('复验步骤');
+  expect(readable.out).toContain('--offset 3');
+  expect((await run(['activity', '--limit', '201', '--json'])).code).toBe(1);
 });

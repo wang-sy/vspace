@@ -1,4 +1,4 @@
-// Agent 能力的唯一定义：MCP 工具和 CLI（POST /api/tools/:name）都从这里取。
+// Agent 能力的唯一定义：CLI 通过 POST /api/tools/:name 访问这份操作目录。
 import * as core from '@vspace/core';
 import type { Ctx } from '@vspace/core';
 import { z } from 'zod';

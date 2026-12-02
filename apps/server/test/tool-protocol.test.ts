@@ -1,6 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { Ajv, type AnySchema } from 'ajv';
 import { createTestDb, createTestUser } from '@vspace/core/testing';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createApp } from '../src/app.ts';
@@ -11,7 +9,14 @@ import type { Deps } from '../src/http.ts';
 import { toolMap } from '../src/tools.ts';
 
 let deps: Deps;
-let client: Client;
+const validator = new Ajv({ strict: false, formats: { uri: (value: string) => URL.canParse(value) } });
+type CatalogItem = {
+  name: string;
+  inputSchema: { properties: Record<string, unknown> };
+  outputSchema: AnySchema;
+  annotations: { readOnlyHint: boolean };
+  example: Record<string, unknown>;
+};
 let app: ReturnType<typeof createApp>;
 let authorization: string;
 
@@ -19,71 +24,60 @@ beforeAll(async () => {
   const db = await createTestDb();
   const owner = await createTestUser(db, '工具协议测试');
   deps = { db, config: loadConfig({}), im: new NoopAdapter() };
-  const token = await issueApiToken(deps, { userId: owner.actor.userId, kind: 'mcp', clientName: '测试客户端' });
+  const token = await issueApiToken(deps, { userId: owner.actor.userId, kind: 'cli', clientName: '测试客户端' });
   authorization = 'Bearer ' + token.accessToken;
   app = createApp(deps);
-  client = new Client({ name: '协议测试', version: '1' });
-  const transport = new StreamableHTTPClientTransport(new URL('http://localhost/mcp'), {
-    fetch: async (url, init) => app.fetch(new Request(url, init)),
-    requestInit: { headers: { authorization } },
-  });
-  await client.connect(transport);
 });
 
 afterAll(async () => {
-  await client?.close();
   await deps?.db.$disconnect();
 });
 
 const post = (name: string, args: unknown) => app.request('/api/tools/' + name, {
   method: 'POST', headers: { authorization, 'content-type': 'application/json' }, body: JSON.stringify(args),
 });
-const call = async (name: string, args: Record<string, unknown>) =>
-  CallToolResultSchema.parse(await client.callTool({ name, arguments: args }));
+const call = async (name: string, args: Record<string, unknown>) => {
+  const response = await post(name, args);
+  expect(response.status, name).toBe(200);
+  return response.json();
+};
 
-it('MCP 和 CLI 可以发现真实参数、读写提示和可解析的示例，成功与错误有结构化结果', async () => {
+it('CLI 可以发现真实参数、读写提示和可解析的示例，错误含稳定的代码', async () => {
   const empty = await app.request('/api/tools/list_topics', { method: 'POST', headers: { authorization } });
   expect(await empty.json()).toEqual([]);
   const broken = await app.request('/api/tools/list_topics', { method: 'POST', headers: { authorization }, body: '{' });
   expect(broken.status).toBe(400);
-  const listed = await client.listTools();
-  const catalog = await (await app.request('/api/tools', { headers: { authorization } })).json();
-  expect(listed.tools.map(x => x.name)).toEqual(catalog.map((t: {name: string}) => t.name));
+  const catalog = await (await app.request('/api/tools', { headers: { authorization } })).json() as CatalogItem[];
+  expect(catalog.map(t => t.name)).toEqual([...toolMap.keys()]);
   for (const item of catalog) {
     expect(toolMap.get(item.name)!.input.safeParse(item.example).success, item.name).toBe(true);
-    expect(listed.tools.find(t => t.name === item.name)?.inputSchema).toEqual(item.inputSchema);
+    expect(validator.compile(item.inputSchema)(item.example), item.name).toBe(true);
   }
-  expect(listed.tools.find(t => t.name === 'create_task')?.inputSchema.properties).toHaveProperty('idempotencyKey');
-  expect(listed.tools.find(t => t.name === 'search')?.annotations?.readOnlyHint).toBe(true);
-  expect(listed.tools.find(t => t.name === 'list_comments')?.annotations?.readOnlyHint).toBe(false);
-  const success = await call('list_topics', {});
-  expect(success.structuredContent).toEqual({ result: [] });
-  expect(success.content).toEqual([{ type: 'text', text: '[]' }]);
-  const missing = await call('get_task', { id: 'absent' });
-  expect(missing).toMatchObject({ isError: true, structuredContent: { error: { code: 'not_found' } } });
+  expect(catalog.find(t => t.name === 'create_task')?.inputSchema.properties).toHaveProperty('idempotencyKey');
+  expect(catalog.find(t => t.name === 'search')?.annotations.readOnlyHint).toBe(true);
+  expect(catalog.find(t => t.name === 'list_comments')?.annotations.readOnlyHint).toBe(false);
+  const missing = await post('get_task', { id: 'absent' });
+  expect(missing.status).toBe(404);
+  expect(await missing.json()).toMatchObject({ error: { code: 'not_found' } });
 });
 
-it('通过两种协议拒绝未知参数，包含数组内嵌套对象', async () => {
+it('CLI 接口拒绝未知参数，包含数组内嵌套对象', async () => {
   const fixtures = [
     { name: 'update_task', args: { id: 'fixture', statuz: 'done' }, field: 'statuz' },
     { name: 'create_task', args: { title: '未写入', members: [{ user: '测试', duty: 'owner', rol: '后端' }] }, field: 'members.0.rol' },
   ];
   for (const { name, args, field } of fixtures) {
-    const result = await call(name, args);
-    expect(result).toMatchObject({ isError: true, structuredContent: { error: { code: 'invalid', message: expect.stringContaining(field) } } });
     const res = await post(name, args);
     expect(res.status).toBe(400);
-    expect(await res.json()).toEqual(result.structuredContent);
+    expect(await res.json()).toMatchObject({ error: { code: 'invalid', message: expect.stringContaining(field) } });
   }
   expect(await deps.db.task.count()).toBe(0);
 });
 
-it('相同键的并发写入跨 MCP、HTTP 去重；不同参数冲突，失败的写入不会占用键', async () => {
+it('相同键的并发 CLI 写入去重；不同参数冲突，失败的写入不会占用键', async () => {
   const input = { title: '补充任务', idempotencyKey: 'task-one' };
-  const [mcp, http] = await Promise.all([call('create_task', input), post('create_task', input)]);
-  expect(http.status).toBe(200);
-  const task = await http.json();
-  expect(mcp.structuredContent).toMatchObject({ result: { id: task.id } });
+  const [task, retry] = await Promise.all([call('create_task', input), call('create_task', input)]);
+  expect(retry.id).toBe(task.id);
   expect(await deps.db.task.count({ where: { title: input.title } })).toBe(1);
   expect(await deps.db.comment.count({ where: { nodeId: task.id, kind: 'system' } })).toBe(1);
   const conflict = await post('create_task', { ...input, title: '其他工作' });
@@ -106,32 +100,35 @@ it('想法转换、评论和其他创建操作重复提交只产生一份业务�
     expect(first.status).toBe(200);
     const item = await first.json();
     const second = await call(name, input);
-    expect(second.structuredContent).toMatchObject({ result: { id: item.id } });
+    expect(second.id).toBe(item.id);
     ids.set(name, item.id);
   }
   const body = { node: { type: 'requirement', id: ids.get('create_requirement')! }, body: '已完成首轮联调', idempotencyKey: 'comment-one' };
   const first = await (await post('add_comment', body)).json();
-  expect((await call('add_comment', body)).structuredContent).toMatchObject({ result: { id: first.id } });
+  expect((await call('add_comment', body)).id).toBe(first.id);
   const convert = { id: ids.get('create_idea')!, requirements: [{ title: '转出的需求' }], idempotencyKey: 'convert-once' };
   expect((await post('convert_idea', convert)).status).toBe(200);
-  expect((await call('convert_idea', convert)).isError).not.toBe(true);
+  await call('convert_idea', convert);
   expect(await deps.db.requirement.count({ where: { title: '转出的需求' } })).toBe(1);
 });
 
-it('SDK 能按发布的 schema 消费分页、讨论搜索、时间线和汇总结果', async () => {
-  // Client.callTool validates structuredContent against the schema learned during tools/list.
-  await client.listTools();
+it('实际分页、讨论搜索、时间线与汇总结果符合 CLI 目录公开的 JSON Schema', async () => {
+  const response = await app.request('/api/tools', { headers: { authorization } });
+  const catalog = await response.json() as CatalogItem[];
+  const checked = async (name: string, input: Record<string, unknown>) => {
+    const result = await call(name, input);
+    const schema = catalog.find(t => t.name === name)!.outputSchema;
+    const validate = validator.compile(schema);
+    expect(validate(result), JSON.stringify(validate.errors)).toBe(true);
+    return result;
+  };
   for (const name of ['list_requirements', 'list_tasks', 'list_ideas']) {
-    const array = await call(name, {});
-    expect(Array.isArray(array.structuredContent?.result)).toBe(true);
-    const page = await call(name, { withPageInfo: true, limit: 1 });
-    expect(page.structuredContent?.result).toMatchObject({ items: expect.any(Array), offset: 0, hasMore: expect.any(Boolean) });
+    expect(Array.isArray(await checked(name, {}))).toBe(true);
+    expect(await checked(name, { withPageInfo: true, limit: 1 }))
+      .toMatchObject({ items: expect.any(Array), offset: 0, hasMore: expect.any(Boolean) });
   }
-  expect((await call('timeline', { includeTasks: true })).structuredContent?.result)
-    .toMatchObject({ tasks: expect.any(Array), requirements: expect.any(Array) });
-  expect((await call('board_summary', {})).structuredContent?.result)
-    .toMatchObject({ byNodeType: { task: { total: expect.any(Number) }, requirement: { total: expect.any(Number) } } });
-  expect((await call('get_activity', {})).structuredContent?.result).toMatchObject({ items: expect.any(Array) });
-  expect((await call('search', { query: '协议', includeComments: true })).structuredContent?.result)
-    .toMatchObject({ requirements: expect.any(Array), comments: expect.any(Array) });
+  expect(await checked('timeline', { includeTasks: true })).toMatchObject({ tasks: expect.any(Array), requirements: expect.any(Array) });
+  expect(await checked('board_summary', {})).toMatchObject({ byNodeType: { task: { total: expect.any(Number) }, requirement: { total: expect.any(Number) } } });
+  expect(await checked('get_activity', {})).toMatchObject({ items: expect.any(Array) });
+  expect(await checked('search', { query: '协议', includeComments: true })).toMatchObject({ requirements: expect.any(Array), comments: expect.any(Array) });
 });

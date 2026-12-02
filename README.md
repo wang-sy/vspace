@@ -1,6 +1,6 @@
 # VSpace
 
-团队自部署的需求协作空间。用 **Topic → 需求 → 任务** 组织正在做和要做的事，配合想法池、标签和评论。网页、MCP、命令行共用同一套领域逻辑；所有变更都会写成人能读懂的系统评论，并通过飞书通知相关的人。
+团队自部署的需求协作空间。用 **Topic → 需求 → 任务** 组织正在做和要做的事，配合想法池、标签和评论。网页和命令行共用同一套领域逻辑；所有变更都会写成人能读懂的系统评论，并通过飞书通知相关的人。
 
 需求与设计见 [spec](spec/01-overview.md)，页面说明见 [spec/03-pages.md](spec/03-pages.md)。
 
@@ -55,12 +55,6 @@ docker compose -f deploy/docker-compose.yml up -d --build
 
 ## 让 Agent 使用
 
-**MCP**：在 Claude Code、Cursor 等客户端添加远程 MCP 服务器 `<PUBLIC_URL>/mcp`，首次连接会跳到网页授权。
-
-```sh
-claude mcp add --transport http vspace https://vspace.example.com/mcp
-```
-
 **命令行**（`apps/cli`，无第三方依赖）：
 
 ```sh
@@ -77,22 +71,22 @@ vspace tools describe update_requirement
 
 **团队工作流 Skill**
 
-打开本站「设置」，复制适合自己客户端的安装命令。CLI 和 Skill 随站点版本发布。安装 Skill、连接 MCP 或登录 CLI 后，开一个新会话，请 Agent “用 VSpace 查我待验收的任务”来验证本人身份和读取能力。要更新 Skill，重新运行设置页的安装命令。支持其他 Skill 目录的客户端也可以将本站 `/downloads/vspace/SKILL.md` 保存为该目录下的 `vspace/SKILL.md`。
+打开本站「设置」，复制适合自己客户端的安装命令。CLI 和 Skill 随站点版本发布。安装 Skill 并登录 CLI 后，开一个新会话，请 Agent “用 VSpace 查我待验收的任务”来验证本人身份和读取能力。要更新 Skill，重新运行设置页的安装命令。支持其他 Skill 目录的客户端也可以将本站 `/downloads/vspace/SKILL.md` 保存为该目录下的 `vspace/SKILL.md`。
 
 团队可以把下面这句写进采用 VSpace 的项目指引（例如 `AGENTS.md`），让“修一下”“继续做”“上线后盯一下”这些日常表达也能触发协作：
 
-> 本项目用 VSpace 跟进团队工作。接手、推进、交接和验收共享事项时使用 vspace Skill，先找到现有事项，按实际证据同步状态。只读请求保持只读。
+> 本项目用 VSpace 跟进团队工作。接手、推进、交接和验收共享事项时使用 vspace Skill 和 CLI 找到原事项，按实际证据同步状态。只读请求保持只读。
 
 成员可以用“接着做登录失败的修复，交给测试时把复验入口留在原任务”发起工作。接手的人用“读原任务，告诉我该怎样复验”继续。完整的状态和写入规则见[团队工作流 Skill](packages/skill/SKILL.md)。
 
-`vspace <命令> --help` 显示该命令接受的选项。`vspace tools describe <工具名>` 查看服务器声明的参数。复杂请求可以用 `vspace call <工具名> @请求.json` 或 `vspace call <工具名> -` 从文件或标准输入读取。脚本加 `--json`，通过退出码判断成功或失败。
+`vspace --help` 显示日常工作入口，`vspace help all` 列出完整命令，`vspace <命令> --help` 显示具体选项。`vspace tools describe <工具名>` 查看服务器声明的参数。复杂请求可以用 `vspace call <工具名> @请求.json` 或 `vspace call <工具名> -` 从文件或标准输入读取。脚本加 `--json`，通过退出码判断成功或失败。
 
-首次授权由本人确认。已授权的 MCP 客户端和命令行可以在网页「设置」里查看和撤销。
+首次 CLI 设备码授权由本人确认，已授权的设备可在网页「设置」里撤销。之前在 Codex 手动添加过 VSpace MCP 的成员可以运行 `codex mcp remove vspace` 清理旧配置，然后按上面的步骤登录 CLI。
 
 ## 目录
 
 ```
-apps/server     Hono 服务：REST、MCP、OAuth / 设备码授权、飞书登录与通知
+apps/server     Hono 服务：REST、设备码授权、飞书登录与通知
 apps/web        React 网页
 apps/cli        命令行
 packages/core   领域模型、Prisma、校验、事件描述
@@ -105,8 +99,8 @@ deploy          Docker 部署
 
 ## 看板和甘特图
 
-侧栏的看板按状态展示需求卡片，卡片中可以展开子任务。网页和 `vspace board` 默认看需求，CLI 加 `--include-tasks` 同时统计任务。MCP 的 `board_summary` 默认合计两者，`byNodeType` 分开给出需求数和任务数。传 `includeTasks:false` 可取得需求看板的计数。
+侧栏的看板按状态展示需求卡片，卡片中可以展开子任务。网页和 `vspace board` 默认看需求，CLI 加 `--include-tasks` 同时统计任务。底层操作 `board_summary` 默认合计两者，`byNodeType` 分开给出需求数和任务数。传 `includeTasks:false` 可取得需求看板的计数。
 
-`vspace timeline --from 2026-12-01 --to 2026-12-07 --include-tasks` 按甘特窗口查看排期。MCP 的 `timeline` 可选 `dateMode:"gantt"` 查看计划和实际活动，或用缺省的 `lifecycle` 筛选存续区间。要回答“本周发生了什么”，使用 `get_activity`，传日期、`includeReplies:true` 和可选的 Topic，按 `nextOffset` 读取后续页。
+`vspace timeline --from 2026-12-01 --to 2026-12-07 --include-tasks` 按甘特窗口查看排期。加 `--date-mode lifecycle` 可按存续区间查询。要回答“本周发生了什么”，用 `vspace activity --from 2026-12-01 --to 2026-12-07 --include-replies --json`，按 `nextOffset` 读取后续页。
 
 团队概览和周报默认围绕 Topic、需求进展与风险，不排名或比较成员；`get_dashboard` 只有明确传 `groupBy: "member"` 才返回成员工作列表。动态以事项为主语，操作人作为次要信息。
