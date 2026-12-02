@@ -200,3 +200,16 @@ it('claims a missing-email imported account through the VSpace directory exactly
   expect(lookup).toHaveBeenLastCalledWith(addresses);
   expect((await db.user.findUniqueOrThrow({ where: { id: old.id } })).email).toBeNull();
 });
+
+it('rejects a roster email match that conflicts with an established stable provider identity', async () => {
+  const email = 'historical-owner@corp.example';
+  const user = await db.user.create({ data: { name: '历史成员', imUserId: 'historical-proof-owner',
+    legacyUnionIdHash: sha256('on_established_owner') } });
+  const known = buildKntechConfig('prod', { emailDomains: ['corp.example'], members: [
+    { imUserId: user.imUserId, emailSha256: sha256(email) },
+  ] });
+  await expect(signInWithFeishu(db, provider, {
+    ...profile, imUserId: 'ou_conflicting_stable_identity', enterpriseEmail: email, unionId: 'on_different_owner',
+  }, known, undefined)).rejects.toMatchObject({ code: 'identity_conflict' });
+  expect(await db.feishuIdentity.count({ where: { userId: user.id } })).toBe(0);
+});

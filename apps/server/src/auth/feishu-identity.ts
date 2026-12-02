@@ -183,8 +183,13 @@ export async function signInWithFeishu(
       if (!legacy && raw.tenantKey === app.tenantKey && !raw.feishuIdentities.length) targets.add(raw.imUserId);
       else throw conflict();
     }
-    const accounts = await tx.user.findMany({ where: { imUserId: { in: [...targets] } }, take: 2, select: { id: true } });
+    const accounts = await tx.user.findMany({ where: { imUserId: { in: [...targets] } }, take: 2,
+      select: { id: true, legacyEmailHash: true, legacyUnionIdHash: true } });
     if (accounts.length > 1) throw conflict();
+    const historical = accounts[0];
+    if (historical?.legacyUnionIdHash && unionProof && historical.legacyUnionIdHash !== unionProof) throw conflict();
+    if (historical?.legacyEmailHash && digest && historical.legacyEmailHash !== digest &&
+        (!unionProof || historical.legacyUnionIdHash !== unionProof)) throw conflict();
     if (!accounts.length && preferredId === canonical && !confirmedNew) {
       // Name and historical contact address are ambiguity signals only. They never grant access to an account.
       const legacyFilters = legacy ? [
