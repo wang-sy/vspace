@@ -1,6 +1,6 @@
 {
   "name": "@vspace/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "VSpace 命令行",
   "type": "module",
   "bin": {

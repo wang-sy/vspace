@@ -1,6 +1,6 @@
 ---
 name: vspace
-description: 用 vspace CLI 跟进团队共享工作。用户在已接入 VSpace 的项目说“修一下”“接着做”“提 MR”“上线后盯一下”“交给测试”时，找到原事项，在开工、里程碑、阻塞、交接和验收时同步进展。也用于查待办、看板、周报、提想法、建需求和拆任务。只读请求保持只读。
+description: 用 vspace CLI 跟进团队共享工作。用户在已接入 VSpace 的项目说“修一下”“接着做”“提 MR”“上线后盯一下”“交给测试”时，找到原事项，在开工、里程碑、阻塞、交接和验收时同步进展。也用于查待办、看板、周报、提想法、建需求和拆任务。收到单个带 ?handoff=agent 的 VSpace 链接时，读取事项与讨论并汇总进展和待办。只读请求保持只读。
 ---
 
 # 用 VSpace CLI 跟进团队工作
@@ -12,6 +12,18 @@ description: 用 vspace CLI 跟进团队共享工作。用户在已接入 VSpace
 从团队站点的「设置」安装 CLI 和本 Skill，用 `vspace login --server <站点>` 开始设备码授权，由本人在浏览器确认。首次使用或切换站点后，运行 `vspace whoami` 核对账号和站点。CLI 缺失或授权失败时，说明待同步的事项及错误，独立工作照常继续。
 
 常用入口见 `vspace --help`，单个命令的参数见 `vspace <命令> --help`。脚本和 Agent 用 `--json` 读取结构化结果，通过退出码区分成功和失败。完整命令目录见 `vspace help all`。
+
+## 收到一条交接链接
+
+用户只发来带 `?handoff=agent` 的 VSpace 事项链接时，直接用本人已登录的 CLI 回答“现在到哪了、下一步是什么”。执行 `vspace show '<完整链接>' --include-comments --json`，从结果核对事项 ID、状态、负责人、讨论和回复。CLI 会核对链接和登录站点。若未获授权或查不到事项，说明失败在哪一步。
+
+CLI 0.3.0 起支持直接传链接，可用 `vspace --version` 查看版本。旧版若提示 `show` 缺少参数，先用 `vspace whoami` 核对链接所属站点，再从路径取类型和 ID。需求用 `vspace show req <ID> --include-comments --json`，任务用 `vspace show task <ID> --include-comments --json`，Topic 用 `vspace show topic <ID> --json`，并用 `vspace call list_comments '{"node":{"type":"topic","id":"ID"},"markRead":false}' --json` 读讨论。用实际 ID 替换示例值，沿用相同的只读范围。
+
+- **Topic**：按返回的 ID 运行 `vspace reqs --topic <ID> --page-info --json` 和 `vspace tasks --topic <ID> --page-info --json`，按 `nextOffset` 继续翻页。要纳入已结束事项时加 `--all`。读与当前进展相关的需求或任务讨论。
+- **需求**：结果已含子任务、需求和子任务的讨论。根据需要用 `vspace show topic <topic.id> --json` 核对所属方向。
+- **任务**：核对执行人、验收人和阻塞原因。结果有 `requirement.id` 时用 `vspace show req <ID> --include-comments --json` 回读父需求；有 `topic.id` 时可回读所属 Topic。
+
+答复应列出已核实的进展、影响交付的阻塞、下一步和已有负责人。用记录日期或事项链接指明依据；尚无负责人或验收结论时标为待确认。单独的链接仅授权读取，保留未读提示及现有记录。
 
 ## 开工前认准事项
 

@@ -127,6 +127,47 @@ it('adds threaded discussion to task details on request without marking it read'
   expect(requests.at(-1)).toEqual({ url: '/api/tools/get_task', input: { id: 't1' } });
 });
 
+it('reads same-site handoff links through the logged-in CLI and preserves unread state', async () => {
+  const version = await run(['--version']);
+  expect(version.code).toBe(0);
+  expect(version.out.trim()).toMatch(/^\d+\.\d+\.\d+$/);
+  const origin = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
+  for (const [route, type] of [['topics', 'topic'], ['requirements', 'requirement'], ['tasks', 'task'], ['ideas', 'idea']]) {
+    const start = requests.length;
+    const result = await run(['show', origin + '/' + route + '/%E8%AF%95%E7%82%B9?handoff=agent#discussion', '--include-comments', '--json']);
+    expect(result.code, result.err).toBe(0);
+    const detail = { url: '/api/tools/get_' + type, input: type === 'requirement' ? { id: '试点', includeComments: true } : { id: '试点' } };
+    const calls = requests.slice(start);
+    expect(calls).toContainEqual(detail);
+    if (type === 'requirement') expect(calls).toHaveLength(1);
+    else {
+      expect(calls).toHaveLength(2);
+      expect(calls).toContainEqual({ url: '/api/tools/list_comments', input: { node: { type, id: '试点' }, markRead: false } });
+    }
+  }
+  const basic = await run(['show', origin + '/tasks/t1', '--json']);
+  expect(JSON.parse(basic.out)).not.toHaveProperty('comments');
+  expect(requests.at(-1)).toEqual({ url: '/api/tools/get_task', input: { id: 't1' } });
+});
+
+it('rejects foreign origins, credentials, malformed or non-detail routes and prototype names before issuing requests', async () => {
+  const start = requests.length;
+  const port = (server.address() as AddressInfo).port;
+  const origin = 'http://127.0.0.1:' + port;
+  const links = ['https://example.test/tasks/t1', 'https://127.0.0.1:' + port + '/tasks/t1', 'http://user@127.0.0.1:' + port + '/tasks/t1',
+    '../tasks/t1', '/tasks/t1', origin + '/tasks', origin + '/tasks/t1/extra', origin + '/constructor/t1', origin + '/__proto__/t1',
+    origin + '/api/../tasks/t1', origin + '/tasks/%2E%2E', origin + '/tasks/%2Fhidden', origin + '/tasks/%5Cfoo', origin + '/tasks/%00', origin + '/tasks/%ZZ'];
+  for (const link of links) {
+    const result = await run(['show', link, '--json']);
+    expect(result.code, link).toBe(1);
+    expect(JSON.parse(result.err).error.code).toBe('invalid_arguments');
+  }
+  for (const type of ['constructor', '__proto__', 'toString']) {
+    expect((await run(['show', type, 'id', '--json'])).code).toBe(1);
+  }
+  expect(requests.length).toBe(start);
+});
+
 it('sets and clears blocking independently of status and rejects a missing reason before writing', async () => {
   const count = requests.length;
   for (const args of [['block', 'task', 't1'], ['block', 'task', 't1', '--reason', '  '], ['block', 'idea', 'i1', '--reason', '未确认']]) {

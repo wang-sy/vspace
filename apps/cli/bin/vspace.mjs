@@ -109,7 +109,7 @@ const commands = {
   unblock: ['<req|task> <ID>', '解除阻塞，保留当前状态', '', 2, 2],
   comment: ['<类型> <ID> <内容>', '发表评论', 'idempotency-key', 3, Infinity],
   search: ['<关键词>', '搜索事项；--include-comments 同时查评论和回复', 'limit offset include-comments', 1, Infinity],
-  show: ['<topic|req|task|idea> <ID>', '查看详情；需求和任务支持 --include-comments 读取讨论', 'include-comments', 2, 2],
+  show: ['<事项链接> 或 <类型> <ID>', '读取事项；--include-comments 附带讨论及回复', 'include-comments', 1, 2],
   board: ['[筛选]', '看板汇总，默认只看需求', aggregateFlags + ' include-person-summary', 0, 0],
   timeline: ['[筛选]', '查询时间线，可用 --date-mode gantt|lifecycle', aggregateFlags + ' date-mode include-closed', 0, 0],
   activity: ['[筛选]', '按本人时区查询团队或 Topic 动态；--include-replies 包含回复', 'from to topic include-replies limit offset', 0, 0],
@@ -137,7 +137,7 @@ function printHelp(prefix = '') {
     console.log(`用法：vspace <命令> [参数]
 
   登录账号     login --server <站点> · whoami
-  找到事项     mine · search <关键词> · show <类型> <ID>
+  找到事项     mine · search <关键词> · show <事项链接> · show <类型> <ID>
   创建和跟进   req add · task add · status · block · unblock · comment
   查看进展     board · timeline · activity
 
@@ -159,6 +159,10 @@ vspace help all 列出完整命令，vspace <命令> --help 查看参数。脚�
     console.log('reqs --mine 筛选我负责的需求，tasks --mine 筛选我执行的任务。');
     console.log('筛选：--priority P1、--status in_progress、--topic ID、--query 关键词。多值筛选可重复传参。');
   }
+  if (prefix === 'show') {
+    console.log('读取交接链接：vspace show "https://你的站点/requirements/需求ID?handoff=agent" --include-comments --json');
+    console.log('支持当前登录站点的 Topic、需求、任务和想法详情链接。保留未读提示，可用 vspace whoami 核对站点和身份。');
+  }
   if (prefix === 'activity') console.log('日期格式 YYYY-MM-DD，--limit 1–200；用返回的 nextOffset 继续查询。');
   if (prefix === 'status') {
     console.log('任务：todo、in_progress、to_review（待验收）、reviewing（验收中）、done、cancelled。');
@@ -171,6 +175,11 @@ vspace help all 列出完整命令，vspace <命令> --help 查看参数。脚�
 }
 
 function parseCommand(argv) {
+  if (argv.length === 1 && argv[0] === '--version') {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+    console.log(pkg.version);
+    return;
+  }
   const { values, positionals, tokens } = parseArgs({ args: argv, options, allowPositionals: true, tokens: true });
   if (positionals[0] === 'tools' && positionals[1] === 'describe') positionals.shift();
   if (positionals.join(' ') === 'help tools describe') positionals.splice(1, 1);
@@ -212,6 +221,23 @@ function nodeType(value) {
   const name = value === 'req' ? 'requirement' : value;
   if (!['topic', 'idea', 'requirement', 'task'].includes(name)) fail('类型应为 topic、idea、req 或 task');
   return name;
+}
+
+function showTarget(value, id, server) {
+  if (id !== undefined) return { type: nodeType(value), id };
+  let url;
+  try { url = new URL(value); } catch { fail('请传完整事项链接，或使用 vspace show <类型> <ID>'); }
+  if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.origin !== new URL(server).origin) {
+    fail('事项链接必须来自当前登录的 VSpace 站点，请用 vspace whoami 核对');
+  }
+  // Validate the original route: URL normalizes dot segments and backslashes before exposing pathname.
+  const rawPath = value.split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/\\\s]+/i, '');
+  const route = /^\/(topics|requirements|tasks|ideas)\/([^/\\\s]+)$/u.exec(rawPath);
+  if (!route) fail('请使用 Topic、需求、任务或想法的详情链接');
+  let itemId;
+  try { itemId = decodeURIComponent(route[2]); } catch { fail('事项链接的 ID 编码无效'); }
+  if (itemId === '.' || itemId === '..' || /[/\\\p{Cc}]/u.test(itemId)) fail('事项链接的 ID 无效');
+  return { type: nodeType(route[1].slice(0, -1)), id: itemId };
 }
 
 function reqOrTask(value) {
@@ -281,16 +307,15 @@ async function dispatch({ name, args, o }) {
       return out(await run('search', { query: args.join(' '), ...pagination(), includeComments: o['include-comments'] }), data =>
         listGroups({ Topic: data.topics, 想法: data.ideas, 需求: data.requirements, 任务: data.tasks, 评论: commentRows(data.comments) }));
     case 'show': {
-      const type = nodeType(first);
-      if (type === 'task' && o['include-comments']) {
-        const [task, comments] = await Promise.all([
-          run('get_task', { id: second }),
-          run('list_comments', { node: { type, id: second }, markRead: false }),
+      const { type, id } = showTarget(first, second, cfg.server);
+      if (type !== 'requirement' && o['include-comments']) {
+        const [detail, comments] = await Promise.all([
+          run('get_' + type, { id }),
+          run('list_comments', { node: { type, id }, markRead: false }),
         ]);
-        return out({ ...task, comments });
+        return out({ ...detail, comments });
       }
-      if (o['include-comments'] && type !== 'requirement') fail('--include-comments 仅用于需求或任务详情');
-      return out(await run('get_' + type, { id: second, includeComments: o['include-comments'] }));
+      return out(await run('get_' + type, { id, includeComments: o['include-comments'] }));
     }
     case 'activity':
       return out(await run('get_activity', {
