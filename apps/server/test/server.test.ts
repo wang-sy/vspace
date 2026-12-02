@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -134,12 +134,9 @@ it('同名普通和专用凭据有独立的审计、通知和来源读取语义'
     const history = await rest.text();
     expect(history).toContain('created');
     expect(history).not.toContain('synthetic-private-field');
-    const mcp = await local.request('/mcp', {
-      ...json(regular, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'get_history', arguments: { node } } }),
-      headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: 'Bearer ' + regular },
-    });
-    expect(mcp.status).toBe(200);
-    const result = await mcp.text();
+    const cliHistory = await local.request('/api/tools/get_history', json(regular, { node }));
+    expect(cliHistory.status).toBe(200);
+    const result = await cliHistory.text();
     expect(result).toContain('created');
     expect(result).not.toContain('synthetic-private-field');
   } finally {
@@ -158,9 +155,9 @@ describe('REST', () => {
     const routes: [string, string][] = [
       ['GET', '/api/member-roles'], ['GET', '/api/me'], ['PATCH', '/api/me'], ['GET', '/api/me/items'],
       ...['users', 'topics', 'overview', 'aggregate', 'activity', 'search', 'ideas', 'requirements', 'cleanup-candidates', 'tasks', 'tags', 'comments', 'history', 'tools', 'tokens'].map((x): [string, string] => ['GET', `/api/${x}`]),
-      ...['topics', 'topics/merge', 'ideas', 'requirements', 'requirements/finish', 'requirements/example/confirm-active', 'tasks', 'members/change', 'links', 'links/remove', 'tags', 'tags/merge', 'comments', 'tools/missing', 'oauth/decision'].map((x): [string, string] => ['POST', `/api/${x}`]),
+      ...['topics', 'topics/merge', 'ideas', 'requirements', 'requirements/finish', 'requirements/example/confirm-active', 'tasks', 'members/change', 'links', 'links/remove', 'tags', 'tags/merge', 'comments', 'tools/missing'].map((x): [string, string] => ['POST', `/api/${x}`]),
       ...['topics', 'ideas', 'requirements', 'tasks', 'tags', 'comments'].map((x): [string, string] => ['PATCH', `/api/${x}/example`]),
-      ...['topics/example', 'topics/example/merge-preview', 'ideas/example', 'requirements/example', 'tasks/example', 'tags/example/history', 'tags/example/items', 'comments/example', 'comments/example/versions', 'device/example', 'oauth/client'].map((x): [string, string] => ['GET', `/api/${x}`]),
+      ...['topics/example', 'topics/example/merge-preview', 'ideas/example', 'requirements/example', 'tasks/example', 'tags/example/history', 'tags/example/items', 'comments/example', 'comments/example/versions', 'device/example'].map((x): [string, string] => ['GET', `/api/${x}`]),
       ...['ideas/example/convert', 'comments/example/retract', 'comments/example/resolve', 'device/example/approve', 'device/example/deny'].map((x): [string, string] => ['POST', `/api/${x}`]),
       ['DELETE', '/api/tokens/example'],
     ];
@@ -253,98 +250,42 @@ describe('CLI device login and tools', () => {
   });
 });
 
-describe('MCP with OAuth', () => {
-  it('runs the full authorization code + PKCE flow and calls a tool', async () => {
-    const unauth = await app.request('/mcp', { method: 'POST' });
-    expect(unauth.status).toBe(401);
-    expect(unauth.headers.get('www-authenticate')).toContain('oauth-protected-resource');
-
-    const meta = (await (await app.request('/.well-known/oauth-authorization-server')).json()) as {
-      registration_endpoint: string;
-    };
-    expect(meta.registration_endpoint).toBe('http://vspace.test/oauth/register');
-
-    const reg = (await (
-      await app.request('/oauth/register', json('', { client_name: 'Claude', redirect_uris: ['http://127.0.0.1:9/cb'] }))
-    ).json()) as { client_id: string };
-
-    const verifier = randomBytes(32).toString('base64url');
-    const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const params = {
-      response_type: 'code',
-      client_id: reg.client_id,
-      redirect_uri: 'http://127.0.0.1:9/cb',
-      code_challenge: challenge,
-      code_challenge_method: 'S256',
-      state: 'xyz',
-    };
-    const authorize = await app.request(`/oauth/authorize?${new URLSearchParams(params)}`);
-    expect(authorize.status).toBe(302);
-    expect(authorize.headers.get('location')).toMatch(/^\/oauth\/consent\?/);
-
-    const cookie = await login('carol');
-    const decision = (await (await app.request('/api/oauth/decision', json(cookie, { ...params, approve: true }))).json()) as {
-      redirect: string;
-    };
-    const redirect = new URL(decision.redirect);
-    expect(redirect.searchParams.get('state')).toBe('xyz');
-
-    const form = new URLSearchParams({
-      grant_type: 'authorization_code',
-      code: redirect.searchParams.get('code')!,
-      code_verifier: verifier,
-      client_id: reg.client_id,
-      redirect_uri: params.redirect_uri,
-    });
-    const tokenRes = await app.request('/oauth/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form.toString(),
-    });
-    const token = (await tokenRes.json()) as { access_token: string; refresh_token: string };
-    expect(token.access_token).toMatch(/^vs_/);
-
-    const reuse = await app.request('/oauth/token', {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: form.toString(),
-    });
-    expect(reuse.status).toBe(400);
-
-    const mcp = (body: unknown, accessToken = token.access_token) =>
-      app.request('/mcp', {
-        method: 'POST',
-        headers: {
-          authorization: `Bearer ${accessToken}`,
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-        },
-        body: JSON.stringify(body),
+describe('retired team MCP', () => {
+  it('returns migration information without registering or exchanging credentials', async () => {
+    for (const [method, path] of [
+      ['GET', '/mcp'], ['POST', '/mcp'], ['DELETE', '/mcp'],
+      ['GET', '/.well-known/oauth-protected-resource'], ['GET', '/.well-known/oauth-protected-resource/mcp'],
+      ['GET', '/.well-known/oauth-authorization-server'], ['POST', '/oauth/register'],
+      ['GET', '/oauth/authorize'], ['GET', '/oauth/consent'], ['POST', '/oauth/token'],
+      ['GET', '/api/oauth/client'], ['POST', '/api/oauth/decision'],
+    ] as const) {
+      const response = await app.request(path, { method });
+      expect(response.status, path).toBe(410);
+      expect(response.headers.has('www-authenticate')).toBe(false);
+      expect(await response.json()).toMatchObject({
+        error: { code: 'mcp_retired' }, settingsUrl: 'http://vspace.test/settings',
       });
+    }
+  });
 
-    const init = await mcp({
-      jsonrpc: '2.0',
-      id: 1,
-      method: 'initialize',
-      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } },
-    });
-    expect(init.status).toBe(200);
-    const list = (await (await mcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()) as {
-      result: { tools: { name: string }[] };
-    };
-    expect(list.result.tools.map((t) => t.name)).toContain('create_requirement');
-
-    const call = (await (
-      await mcp({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_idea', arguments: { title: '做个周报' } } })
-    ).json()) as { result: { content: { text: string }[] } };
-    const idea = JSON.parse(call.result.content[0]!.text) as { title: string; statusLabel: string };
-    expect(idea).toMatchObject({ title: '做个周报', statusLabel: '待讨论' });
-
-    const refreshed = (await (
-      await app.request('/oauth/token', json('', { grant_type: 'refresh_token', refresh_token: token.refresh_token }))
-    ).json()) as { access_token: string };
-    expect((await mcp({ jsonrpc: '2.0', id: 4, method: 'tools/list' }, token.access_token)).status).toBe(401);
-    expect((await mcp({ jsonrpc: '2.0', id: 5, method: 'tools/list' }, refreshed.access_token)).status).toBe(200);
+  it('rejects old MCP bearer tokens and preserves the owner’s ability to revoke them', async () => {
+    const cookie = await login('旧接入验收');
+    const user = await db.user.findFirstOrThrow({ where: { name: '旧接入验收' } });
+    const legacy = 'vs_legacy_mcp_test';
+    const row = await db.apiToken.create({ data: {
+      userId: user.id, clientName: '历史客户端', kind: 'mcp', tokenHash: sha256(legacy),
+      refreshTokenHash: sha256('test-refresh'), expiresAt: new Date(Date.now() + 3_600_000),
+    } });
+    for (const [path, body] of [
+      ['/api/me', undefined], ['/api/tools', undefined], ['/api/tools/create_task', { title: '禁止写入' }],
+    ] as const) {
+      expect((await app.request(path, json(legacy, body))).status, path).toBe(401);
+    }
+    expect((await db.apiToken.findUniqueOrThrow({ where: { id: row.id } })).lastUsedAt).toBeNull();
+    const list = await app.request('/api/tokens', json(cookie));
+    expect(await list.json()).toEqual(expect.arrayContaining([expect.objectContaining({ id: row.id, kind: 'mcp' })]));
+    expect((await app.request('/api/tokens/' + row.id, json(cookie, undefined, 'DELETE'))).ok).toBe(true);
+    expect((await db.apiToken.findUniqueOrThrow({ where: { id: row.id } })).revokedAt).not.toBeNull();
   });
 });
 

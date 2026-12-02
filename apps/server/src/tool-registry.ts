@@ -1,5 +1,4 @@
 import { toJsonSchemaCompat } from '@modelcontextprotocol/sdk/server/zod-json-schema-compat.js';
-import type { Tool as McpTool } from '@modelcontextprotocol/sdk/types.js';
 import type { Ctx } from '@vspace/core';
 import { z } from 'zod';
 import { sha256 } from './auth/crypto.ts';
@@ -42,7 +41,7 @@ const entries = tools.map(tool => {
   const readOnlyHint = /^(get_|list_|preview_)/.test(tool.name) && tool.name !== 'list_comments' ||
     ['board_summary', 'timeline', 'search'].includes(tool.name);
   const annotations = { readOnlyHint, openWorldHint: tool.name === 'manage_node_chat' || 'chatId' in tool.input.shape };
-  const inputSchema: McpTool['inputSchema'] = { ...toJsonSchemaCompat(schema), type: 'object', examples: [example] };
+  const inputSchema = { ...toJsonSchemaCompat(schema), type: 'object', examples: [example] };
   const description = { name: tool.name, description: tool.description, inputSchema, outputSchema: toolOutput(tool.name), annotations };
   return { tool, schema, description, example };
 });

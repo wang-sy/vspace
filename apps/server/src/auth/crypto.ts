@@ -13,11 +13,6 @@ export function hmac(secret: string, value: string): string {
   return createHmac('sha256', secret).update(value).digest('hex');
 }
 
-/** PKCE S256：base64url(sha256(verifier))。 */
-export function pkceChallenge(verifier: string): string {
-  return createHash('sha256').update(verifier).digest('base64url');
-}
-
 /** 设备码登录给人看的短码，去掉容易混淆的字符。 */
 export function userCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';

@@ -116,7 +116,7 @@ it('私聊和群通知使用飞书原生按钮，保留相同正文、明确的�
   const im = new FeishuAdapter(config.feishu!);
   const link = { text: '打开需求', url: 'https://vspace.example/requirements/r1' };
   const agentLink = { text: '复制给 Agent', url: link.url + '?handoff=agent' };
-  const agentPrompt = '请用 VSpace MCP 或 CLI 读取这个需求及关联任务，概括进展和下一步。' + link.url;
+  const agentPrompt = '请用 VSpace CLI 读取这个需求及关联任务，概括进展和下一步。' + link.url;
   const message = { title: '需求已完成', lines: ['正文里有 [说明](https://example.org) 和 <at id=all>', '第二行'], link, agentLink, agentPrompt };
   await im.sendDirect('ou_target', message, 'direct-key');
   await im.sendToChat('oc_target', message, 'group-key');

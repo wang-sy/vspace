@@ -1,13 +1,12 @@
 # 07 技术方案
 
-2026-11-29 确定：TypeScript 全栈；通过 ORM 访问数据库，生产用 PostgreSQL，本地开发和测试用 SQLite；团队成员 = 同一个飞书企业的用户（不设白名单），网页、API、MCP、CLI 全部实现。
+2026-11-29 确定：TypeScript 全栈；通过 ORM 访问数据库，生产用 PostgreSQL，本地开发和测试用 SQLite；团队成员 = 同一个飞书企业的用户（不设白名单），网页和 CLI 通过同一套业务 API 工作。
 
 ## 总体结构
 
 ```mermaid
 flowchart LR
     Web[网页 SPA] --> API
-    MCP[MCP 服务<br/>Streamable HTTP + OAuth 2.1] --> Core
     CLI[CLI<br/>设备码登录] --> API
     API[REST API] --> Core[领域层<br/>状态规则 / 自动推进 / 系统评论]
     Core --> ORM[ORM] --> DB[(数据库<br/>生产 PostgreSQL / 本地 SQLite)]
@@ -15,10 +14,10 @@ flowchart LR
     Worker --> IM[IM 适配层<br/>飞书：登录 / 机器人消息]
 ```
 
-- **单体应用**：一个 Node 进程同时提供 REST API、MCP、网页静态资源和通知 worker。自部署只需要"应用 + 数据库"。
+- **单体应用**：一个 Node 进程同时提供 REST API、网页静态资源和通知 worker。自部署只需要"应用 + 数据库"。
 - **数据库无关**：只使用 ORM 的通用能力，不用任何数据库特有功能（扩展、特有类型、原生 SQL）。必须支持 PostgreSQL；本地先用 SQLite 跑通。
-- **领域层是唯一的写入口**：REST 和 MCP 都调用同一组领域命令。每个命令在一个事务里完成：修改对象、写系统评论（带结构化变更数据）、写 outbox 事件。
-- **一份 schema 多处复用**：每个能力用 zod 定义一次输入输出，REST 校验、MCP 工具描述、CLI 参数、前端类型都从它派生。
+- **领域层是唯一的写入口**：网页和 CLI 的请求都调用同一组领域命令。每个命令在一个事务里完成：修改对象、写系统评论（带结构化变更数据）、写 outbox 事件。
+- **一份 schema 多处复用**：每个能力用 zod 定义一次输入输出，REST 校验、CLI 操作目录、前端类型都从它派生。
 - **通知是旁路**：worker 轮询 outbox 中的评论事件，按 05 的规则计算接收人，通过 IM 适配层发送；失败重试，不影响主线。
 
 ## 技术选型
@@ -31,16 +30,15 @@ flowchart LR
 | 数据库 | 生产 PostgreSQL；本地开发与测试 SQLite |
 | 搜索 | 第一版用 ORM 的通用模糊匹配（LIKE），不依赖数据库扩展 |
 | 校验 | zod |
-| MCP | @modelcontextprotocol/sdk，Streamable HTTP 传输 |
 | 前端 | React + Vite + React Router + TanStack Query + Tailwind CSS |
-| CLI | Node 可执行包（commander） |
+| CLI | Node 可执行包（Node 内置参数解析） |
 | 测试 | Vitest，用 SQLite（文件或内存库）跑全部测试；CI 可以额外用 Postgres 跑一遍 |
 | 部署 | Docker 镜像 + docker-compose；配置全部走环境变量 |
 
 ## 仓库结构
 
 ```
-apps/server     REST API、MCP、OAuth、通知 worker、托管网页静态资源
+apps/server     REST API、设备码授权、通知 worker、托管网页静态资源
 apps/web        网页
 apps/cli        CLI
 packages/core   领域模型、zod schema、领域命令、状态规则、DB schema 与迁移
@@ -52,7 +50,6 @@ deploy/         Dockerfile、docker-compose.yml、.env.example
 
 - **网页**：飞书 OAuth 登录，服务端 session（httpOnly cookie）。
 - **团队成员判定**：登录用户的飞书 `tenant_key` 等于配置的 `FEISHU_TENANT_KEY`（未配置时取应用所在企业）。同企业的人谁都能进，不设白名单。
-- **MCP**：应用内置 OAuth 2.1 授权服务（授权服务器元数据、动态客户端注册、PKCE），授权页复用网页登录。
 - **CLI**：设备码流程，浏览器确认后换取个人 token；网页"我的"里可以查看和吊销 token。
 - **开发模式**：`AUTH_DEV_LOGIN=true` 时提供免飞书的开发登录，生产环境禁止开启。
 

@@ -4,11 +4,9 @@ import { join } from 'node:path';
 import { serveStatic } from '@hono/node-server/serve-static';
 import { Hono } from 'hono';
 import { apiRoutes } from './api.ts';
-import { oauthRoutes } from './auth/oauth.ts';
 import { authRoutes } from './auth/routes.ts';
 import { authenticate } from './auth/session.ts';
 import { ctxOf, HttpError, toErrorResponse, type AppEnv, type Deps } from './http.ts';
-import { mcpRoutes } from './mcp.ts';
 import { withLabels } from './tools.ts';
 import { callTool, toolCatalog } from './tool-registry.ts';
 
@@ -35,11 +33,20 @@ export function createApp(deps: Deps) {
     }
   }
   app.all('/downloads/*', c => c.notFound());
+  // Old clients receive a migration path without entering web login or creating credentials.
+  for (const path of [
+    '/mcp', '/oauth/register', '/oauth/authorize', '/oauth/consent', '/oauth/token',
+    '/api/oauth/client', '/api/oauth/decision', '/.well-known/oauth-authorization-server',
+    '/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp',
+  ]) {
+    app.all(path, c => c.json({
+      error: { code: 'mcp_retired', message: 'VSpace 的团队 Agent 已改用 CLI 和 Skill。请从设置页接入。' },
+      settingsUrl: deps.config.publicUrl + '/settings',
+    }, 410, { 'Cache-Control': 'no-store' }));
+  }
   app.use('*', authenticate(deps));
 
   app.route('/', authRoutes(deps));
-  app.route('/', oauthRoutes(deps));
-  app.route('/', mcpRoutes(deps));
 
   // 所有业务接口先认证，避免参数解析或新路由绕过身份检查。
   app.use('/api/*', async (c, next) => {

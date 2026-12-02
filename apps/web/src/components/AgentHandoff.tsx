@@ -1,9 +1,8 @@
 // 交接内容只在已加载的节点详情中生成。通知链接只需节点路径和 handoff 参数。
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildAgentHandoffPrompt, NODE_TYPE_LABELS, type NodeRef, type NodeType } from '@vspace/core/contracts';
-import { api } from '../lib/api.ts';
+import { useMe } from '../lib/hooks.ts';
 import { Dialog } from './Dialog.tsx';
 import { nodePath } from './feed.tsx';
 import { toast } from './toast.tsx';
@@ -12,25 +11,19 @@ import { Button, Textarea } from './ui.tsx';
 type HandoffNode = Pick<NodeRef, 'type' | 'id' | 'title'>;
 
 const relatedContext: Record<NodeType, string> = {
-  topic: '用 list_requirements 和 list_tasks 按 topicId 查询（includeClosed=true），再用 get_requirement、get_task 读取相关详情',
-  requirement: 'get_requirement 的 includeComments=true 会一并返回需求及子任务的讨论和链接，再用 get_topic 读取所属 Topic、get_idea 读取来源想法',
-  task: '沿任务详情返回的关联 ID，用 get_requirement 读取所属需求、get_topic 读取所属 Topic，再用 get_task 读取相关任务',
-  idea: '用 get_requirement 读取想法转出的需求，再沿需求中的关联 ID 用 get_topic、get_task 读取所属 Topic 和子任务',
+  topic: '用 vspace reqs --topic 和 vspace tasks --topic 查询该方向的事项，加入 --all 可包含已结束项',
+  requirement: '用 vspace show req 加 --include-comments 读取子任务和讨论，再按需查看所属 Topic 或来源想法',
+  task: '用 vspace show task 加 --include-comments 读取任务和交接记录，沿关联 ID 查询所属需求或 Topic',
+  idea: '用 vspace show idea 查看想法及转出的需求，再用 vspace show req 查看子任务和讨论',
 };
 
 export function AgentHandoff(node: HandoffNode) {
   const location = useLocation();
   const navigate = useNavigate();
-  // OAuth 发现文档中的 issuer 来自 PUBLIC_URL，与通知卡片使用同一站点地址。
-  const workspace = useQuery({
-    queryKey: ['workspace-issuer'],
-    queryFn: () => api.get<{ issuer: string }>('/.well-known/oauth-authorization-server'),
-    staleTime: Infinity,
-    retry: false,
-  });
+  const me = useMe();
   const prompt = () => {
     const path = nodePath({ type: node.type, id: encodeURIComponent(node.id) });
-    const url = new URL(path, workspace.data?.issuer ?? window.location.origin).href;
+    const url = new URL(path, me.data?.publicUrl ?? window.location.origin).href;
     return buildAgentHandoffPrompt(node.type, node.id, node.title, url);
   };
   const open = new URLSearchParams(location.search).get('handoff') === 'agent';
@@ -69,12 +62,12 @@ export function AgentHandoff(node: HandoffNode) {
 
   return (
     <>
-      <Button size="sm" icon="bot" disabled={workspace.isPending} onClick={() => void copy()}>复制给 Agent</Button>
+      <Button size="sm" icon="bot" disabled={me.isPending} onClick={() => void copy()}>复制给 Agent</Button>
       {open && (
         <Dialog open onClose={close} title="交给 Agent" footer={
           <>
             <Button onClick={close}>查看{NODE_TYPE_LABELS[node.type]}</Button>
-            <Button variant="primary" disabled={workspace.isPending} onClick={() => void copy()}>复制交接说明</Button>
+            <Button variant="primary" disabled={me.isPending} onClick={() => void copy()}>复制交接说明</Button>
           </>
         }>
           <Textarea ref={textField} aria-label="交接说明" readOnly rows={6} value={prompt()} />
@@ -87,7 +80,7 @@ export function AgentHandoff(node: HandoffNode) {
             <summary className="cursor-pointer">如何读取关联上下文</summary>
             <p className="mt-2">{relatedContext[node.type]}。</p>
             <p className="mt-1">旧版 CLI 可用 <code className="break-all">vspace call get_{node.type} &#39;{JSON.stringify({ id: node.id }).replaceAll("'", '\\u0027')}&#39;</code> 读取详情。</p>
-            <p className="mt-1">调用 list_comments 和 get_history 时传入节点参数 <code className="break-all">{JSON.stringify({ node: { type: node.type, id: node.id } })}</code>。</p>
+            <p className="mt-1">使用 vspace call list_comments 或 vspace call get_history 时传入节点参数 <code className="break-all">{JSON.stringify({ node: { type: node.type, id: node.id } })}</code>。</p>
           </details>
         </Dialog>
       )}

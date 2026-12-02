@@ -5,7 +5,7 @@ import { api, errorMessage } from './api.ts';
 import { toast } from '../components/toast.tsx';
 
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/me'), staleTime: 60_000 });
+  return useQuery({ queryKey: ['me'], queryFn: () => api.get<Me & { publicUrl: string }>('/api/me'), staleTime: 60_000 });
 }
 
 export function useTopics(includeArchived = false) {

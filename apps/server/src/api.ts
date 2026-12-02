@@ -56,7 +56,7 @@ export function apiRoutes(deps: Deps) {
   }
 
   // ---------- 我 ----------
-  app.get('/me', async (c) => c.json(await core.getMe(ctx(c))));
+  app.get('/me', async (c) => c.json({ ...await core.getMe(ctx(c)), publicUrl: deps.config.publicUrl }));
   app.patch('/me', async (c) => c.json(await core.updateSettings(ctx(c), await body(c, core.updateSettingsInput))));
   app.get('/me/items', async (c) => c.json(await core.myItems(ctx(c))));
   app.get('/member-roles', async (c) => c.json(await core.listMemberRoles(ctx(c))));

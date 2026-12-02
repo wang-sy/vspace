@@ -20,7 +20,7 @@ const id = 'record-42';
 
 function render(type: NodeType, query: string) {
   const client = new QueryClient();
-  client.setQueryData(['workspace-issuer'], { issuer: origin });
+  client.setQueryData(['me'], { publicUrl: origin });
   vi.stubGlobal('document', { body: {} });
   const page = createElement(MemoryRouter, { initialEntries: [`/${paths[type]}/${id}${query}`] },
     createElement(AgentHandoff, { type, id, title }));
@@ -35,15 +35,10 @@ it.each(Object.keys(paths) as NodeType[])('渲染 %s 的通知交接，使用与
   const url = `${origin}/${paths[type]}/${id}`;
   const text = buildAgentHandoffPrompt(type, id, title, url);
   expect(text).toContain(`${NODE_TYPE_LABELS[type]}「${title}」`);
-  if (type === 'requirement') {
-    expect(text).toContain(`vspace show req ${id} --include-comments`);
-    expect(text).toContain('get_requirement（includeComments=true）');
-  } else {
-    expect(text).toContain(`vspace show ${type} ${id}`);
-    expect(text).not.toContain('--include-comments');
-    expect(text).toContain('list_comments');
-  }
-  expect(text).toContain('get_history');
+  const kind = type === 'requirement' ? 'req' : type;
+  expect(text).toContain(`vspace show ${kind} ${id}`);
+  expect(text.includes('--include-comments')).toBe(type === 'requirement' || type === 'task');
+  expect(text).toContain('仅读取');
   const html = render(type, '?handoff=agent&tab=activity#c-123');
   expect(html).toContain('role="dialog"');
   expect(html).toContain(`查看${NODE_TYPE_LABELS[type]}`);

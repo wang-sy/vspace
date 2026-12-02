@@ -52,7 +52,11 @@ it('uses one Feishu request key after a lost response, and reports unmapped memb
   const retry = () => manageNodeChat(deps, ctx, node, { action: 'create' });
   const [a, b] = await Promise.all([retry(), retry()]);
   expect(a.chatId).toBe(b.chatId);
-  expect(a.uninvitedCount).toBe(1);
+  // Either request can observe the invitation while its peer holds the sending lease.
+  expect([a.uninvitedCount, b.uninvitedCount]).toContain(1);
+  expect(await db.nodeChatInvitation.findMany({
+    where: { nodeId: task.id, chatId: a.chatId! }, select: { userId: true },
+  })).toEqual([{ userId: owner.actor.userId }]);
   expect((await getTask(ctx, task.id)).chatId).toBe(a.chatId);
   expect(im.chats.size).toBe(1);
   expect(im.members).toEqual(new Set(['ou_operator']));
@@ -69,14 +73,14 @@ it('binds a reachable chat with no invites, rejects an absent bot and supports e
   expect(await run(null)).toMatchObject({ chatId: null });
 });
 
-it('serves the same chat binding over REST, the CLI endpoint and MCP', async () => {
+it('serves the same chat binding over REST and the CLI endpoint', async () => {
   const app = createApp(deps);
-  const requirement = await createRequirement(ctx, { title: '三种接入方式' });
+  const requirement = await createRequirement(ctx, { title: '协作群接入' });
   const { accessToken } = await issueApiToken(deps, { userId: ctx.actor.userId, kind: 'cli', clientName: 'chat-test' });
   const post = (path: string, body: unknown, authenticated = true) => app.request(path, {
     method: 'POST', body: JSON.stringify(body),
     headers: {
-      'content-type': 'application/json', accept: 'application/json, text/event-stream',
+      'content-type': 'application/json', accept: 'application/json',
       ...(authenticated && { authorization: 'Bearer ' + accessToken }),
     },
   });
@@ -94,11 +98,9 @@ it('serves the same chat binding over REST, the CLI endpoint and MCP', async () 
   expect(await (await post(resource, { action: 'bind', chatId: existingLink })).json()).toMatchObject({ chatId: 'oc_existing' });
   expect(await (await post(resource, { action: 'bind', chatId: 'oc_existing' })).json()).toMatchObject({ chatId: 'oc_existing' });
   expect(await (await post('/api/tools/manage_node_chat', { ...node, action: 'create' })).json()).toMatchObject({ chatId: 'oc_existing', created: false });
-  const reply = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
-    name: 'manage_node_chat', arguments: { ...node, action: 'bind', chatId: null },
-  } });
+  const reply = await post('/api/tools/manage_node_chat', { ...node, action: 'bind', chatId: null });
   expect(reply.status).toBe(200);
-  expect((await reply.json()).result.isError).toBeFalsy();
+  expect(await reply.json()).toMatchObject({ chatId: null });
   expect((await db.requirement.findUniqueOrThrow({ where: { id: requirement.id } })).chatId).toBeNull();
 });
 

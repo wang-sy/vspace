@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// VSpace 命令行：设备码登录，之后通过 /api/tools 调用与 MCP 相同的工具。只用 Node 内置模块。
+// VSpace 命令行：设备码登录，之后通过 /api/tools 调用平台操作。只用 Node 内置模块。
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -105,11 +105,14 @@ const commands = {
   'member remove': ['<req|task> <ID> <用户>', '移除成员，请指定 --duty', 'duty', 3, 3],
   'member update': ['<req|task> <ID> <用户>', '调整成员职责或角色', 'duty role new-duty', 3, 3],
   status: ['<req|task> <ID> <状态>', '暂停或取消需求须写 --reason；完成需求用 --open-tasks keep|done|cancel', 'reason open-tasks', 3, 3],
+  block: ['<req|task> <ID> --reason <原因>', '标记阻塞并记录恢复条件', 'reason', 2, 2],
+  unblock: ['<req|task> <ID>', '解除阻塞，保留当前状态', '', 2, 2],
   comment: ['<类型> <ID> <内容>', '发表评论', 'idempotency-key', 3, Infinity],
   search: ['<关键词>', '搜索事项；--include-comments 同时查评论和回复', 'limit offset include-comments', 1, Infinity],
-  show: ['<topic|req|task|idea> <ID>', '查看完整详情；需求支持 --include-comments', 'include-comments', 2, 2],
+  show: ['<topic|req|task|idea> <ID>', '查看详情；需求和任务支持 --include-comments 读取讨论', 'include-comments', 2, 2],
   board: ['[筛选]', '看板汇总，默认只看需求', aggregateFlags + ' include-person-summary', 0, 0],
   timeline: ['[筛选]', '查询时间线，可用 --date-mode gantt|lifecycle', aggregateFlags + ' date-mode include-closed', 0, 0],
+  activity: ['[筛选]', '按本人时区查询团队或 Topic 动态；--include-replies 包含回复', 'from to topic include-replies limit offset', 0, 0],
   'topic list': ['', '列出 Topic；--all 包含归档', 'all', 0, 0],
   'topic show': ['<ID>', '查看 Topic', '', 1, 1],
   'topic add': ['<名称>', '建立 Topic', 'owner desc idempotency-key', 1, Infinity],
@@ -120,7 +123,7 @@ const commands = {
   describe: ['<工具名>', '查看工具的输入结构和示例', '', 1, 1],
   call: ['<工具名> [JSON | @文件 | -]', '调用任意已注册工具；- 从标准输入读取 JSON', '', 1, Infinity],
 };
-const booleans = new Set('all mine blocked overdue unfinished page-info include-tasks include-person-summary include-comments include-closed'.split(' '));
+const booleans = new Set('all mine blocked overdue unfinished page-info include-tasks include-person-summary include-comments include-closed include-replies'.split(' '));
 const repeatable = new Set(['member', 'tag', 'topic', 'priority', 'status', 'type']);
 const subcommands = new Set(Object.keys(commands).filter(name => name.includes(' ')).map(name => name.split(' ')[0]));
 const optionNames = new Set(Object.values(commands).flatMap(([, , flags]) => flags.split(' ').filter(Boolean)));
@@ -130,24 +133,41 @@ for (const name of optionNames) {
 }
 
 function printHelp(prefix = '') {
-  const lines = Object.entries(commands).filter(([name]) => !prefix || name === prefix || name.startsWith(prefix + ' '));
+  if (!prefix) {
+    console.log(`用法：vspace <命令> [参数]
+
+  登录账号     login --server <站点> · whoami
+  找到事项     mine · search <关键词> · show <类型> <ID>
+  创建和跟进   req add · task add · status · block · unblock · comment
+  查看进展     board · timeline · activity
+
+vspace help all 列出完整命令，vspace <命令> --help 查看参数。脚本使用 --json。
+请在 VSpace 站点的「设置」安装团队工作流 Skill。`);
+    return;
+  }
+  const all = prefix === 'all';
+  const lines = Object.entries(commands).filter(([name]) => all || name === prefix || name.startsWith(prefix + ' '));
   if (!lines.length) fail('未知命令：' + prefix);
   console.log('用法：vspace <命令> [参数]\n');
   for (const [name, [usage, description, flags]] of lines) {
     console.log('  ' + (name + ' ' + usage).padEnd(34) + description);
-    if (prefix && flags) console.log('    ' + flags.split(' ').map(f => '--' + f).join('  '));
+    if (!all && flags) console.log('    ' + flags.split(' ').map(f => '--' + f).join('  '));
   }
   console.log('\n用 vspace <命令> --help 查看选项。--json 输出 JSON；错误写入 stderr，退出码为 1。');
-  if (!prefix) console.log('团队工作流 Skill：请到 VSpace 站点的「设置」安装。');
-  if (!prefix || ['reqs', 'tasks'].includes(prefix)) {
+  if (all || ['reqs', 'tasks'].includes(prefix)) {
     console.log('列表：--all 包含已结束事项。--limit 1–200，--offset 从 0 起，--page-info 显示下一页偏移。');
     console.log('reqs --mine 筛选我负责的需求，tasks --mine 筛选我执行的任务。');
     console.log('筛选：--priority P1、--status in_progress、--topic ID、--query 关键词。多值筛选可重复传参。');
   }
-  if (!prefix || ['req add', 'task add', 'req', 'task', 'member'].includes(prefix)) {
+  if (prefix === 'activity') console.log('日期格式 YYYY-MM-DD，--limit 1–200；用返回的 nextOffset 继续查询。');
+  if (prefix === 'status') {
+    console.log('任务：todo、in_progress、to_review（待验收）、reviewing（验收中）、done、cancelled。');
+    console.log('需求：backlog、planned、in_progress、reviewing、ready（待上线）、rolling_out（灰度中）、done、paused、cancelled。');
+  }
+  if (all || ['req add', 'task add', 'req', 'task', 'member'].includes(prefix)) {
     console.log('多个成员：重复 --member 用户:职责:角色，职责为 owner、reviewer 或 member。');
   }
-  if (!prefix || prefix === 'call' || prefix === 'describe') console.log("示例：vspace call search '{\"query\":\"分享\"}'");
+  if (all || prefix === 'call' || prefix === 'describe') console.log("示例：vspace call search '{\"query\":\"分享\"}'");
 }
 
 function parseCommand(argv) {
@@ -262,9 +282,28 @@ async function dispatch({ name, args, o }) {
         listGroups({ Topic: data.topics, 想法: data.ideas, 需求: data.requirements, 任务: data.tasks, 评论: commentRows(data.comments) }));
     case 'show': {
       const type = nodeType(first);
-      if (o['include-comments'] && type !== 'requirement') fail('--include-comments 仅用于需求详情');
+      if (type === 'task' && o['include-comments']) {
+        const [task, comments] = await Promise.all([
+          run('get_task', { id: second }),
+          run('list_comments', { node: { type, id: second }, markRead: false }),
+        ]);
+        return out({ ...task, comments });
+      }
+      if (o['include-comments'] && type !== 'requirement') fail('--include-comments 仅用于需求或任务详情');
       return out(await run('get_' + type, { id: second, includeComments: o['include-comments'] }));
     }
+    case 'activity':
+      return out(await run('get_activity', {
+        topicId: one(o.topic, 'topic'), from: o.from, to: o.to, includeReplies: o['include-replies'], ...pagination(),
+      }), page => {
+        if (!page.items.length) console.log('没有符合条件的动态。');
+        for (const item of page.items) {
+          const author = item.author?.name ?? item.actor?.name ?? '系统';
+          const detail = item.body || (item.retracted ? '已撤回' : JSON.stringify(item.event));
+          console.log(`${item.createdAt}  ${item.node.title}  ${author}  ${detail}`);
+        }
+        if (page.hasMore) console.log('下一页：--offset ' + page.nextOffset);
+      });
     case 'board':
     case 'timeline': {
       const filters = { topicIds: o.topic, memberId: o['member-id'], role: o.role, priority: o.priority, status: o.status, type: o.type,
@@ -334,6 +373,14 @@ async function dispatch({ name, args, o }) {
         console.log(data.title + '：' + (data.statusLabel ?? STATUS[data.status] ?? data.status));
         if (data.warning) console.log(data.warning);
       });
+    }
+    case 'block':
+    case 'unblock': {
+      const type = reqOrTask(first);
+      const blocked = name === 'block';
+      if (blocked && !o.reason?.trim()) fail('标记阻塞需要 --reason <原因>');
+      return out(await run('update_' + type, { id: second, blocked, blockedReason: o.reason }), item =>
+        console.log(item.title + (item.blocked ? ' 已标记阻塞：' + item.blockedReason : ' 已解除阻塞')));
     }
     case 'comment':
       return out(await run('add_comment', { node: { type: nodeType(first), id: second }, body: args.slice(2).join(' '), idempotencyKey: o['idempotency-key'] }), () => console.log('已评论。'));
