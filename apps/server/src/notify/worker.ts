@@ -202,7 +202,9 @@ export async function processOutbox(deps: Deps): Promise<number> {
 /** 启动后台轮询；返回停止函数。 */
 export function startWorker(options: Deps, intervalMs = 2000): () => void {
   // 关闭通知时不消费现有队列，重新启用后仍可按正常规则处理。
-  if (options.im.name === 'noop') return () => {};
+  const syncInvitations = !!options.config.feishu?.tenantKey && !!options.im.inviteToChat &&
+    (options.config.dedicatedFeishuLogin || options.config.pilotFeishuLogin);
+  if (options.im.name === 'noop' || (!options.config.notificationsEnabled && !syncInvitations)) return () => {};
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   const tick = async () => {
