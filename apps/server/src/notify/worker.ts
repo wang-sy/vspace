@@ -127,13 +127,10 @@ async function deliver(deps: Deps, target: Receipt, address: string) {
         return;
       }
     }
-    const message = JSON.parse(target.message) as ImMessage;
-    // Older receipts contain a single detail link. Resolve both actions from the authorized node.
-    if (message.link) {
-      message.link = current.link;
-      message.agentLink = current.agentLink;
-      message.agentPrompt ??= current.agentPrompt;
-    }
+    const saved = JSON.parse(target.message) as ImMessage;
+    // Upgrade unsent legacy cards using the already authorized event and recipient.
+    const legacy = saved.link && (!saved.agentLink || 'agentPrompt' in saved);
+    const message = legacy ? current : { ...saved, link: current.link, agentLink: current.agentLink };
     const sending = await receipts.updateMany({ where: owned, data: {
       firstSendAt: target.firstSendAt ?? new Date(), sendingAppId: appId, nextAttemptAt: new Date(Date.now() + LEASE_MS),
     } });

@@ -1,6 +1,6 @@
 import { NODE_TYPE_LABELS, type NodeType } from './enums.ts';
 
-/** 消息卡片和节点详情使用同一段可直接交给 Agent 的只读请求。 */
+/** 在节点详情复制给 Agent 的只读请求。 */
 export function buildAgentHandoffPrompt(type: NodeType, id: string, title: string, url: string): string {
   // 普通节点 ID 可直接复制，含特殊字符的 ID 按单个 shell 参数引用。
   const arg = /^[a-zA-Z0-9_-]+$/.test(id) ? id : "'" + id.replaceAll("'", "'\\''") + "'";

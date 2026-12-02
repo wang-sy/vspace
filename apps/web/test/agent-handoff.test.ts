@@ -1,4 +1,4 @@
-import { createElement, Fragment, type ReactNode } from 'react';
+import { createElement, type ReactNode } from 'react';
 import type * as ReactDom from 'react-dom';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
@@ -31,7 +31,7 @@ function render(type: NodeType, query: string) {
   }
 }
 
-it.each(Object.keys(paths) as NodeType[])('渲染 %s 的通知交接，使用与卡片相同的只读说明和原节点 URL', type => {
+it.each(Object.keys(paths) as NodeType[])('为 %s 生成只读说明且默认隐藏机器指令', type => {
   const url = `${origin}/${paths[type]}/${id}`;
   const text = buildAgentHandoffPrompt(type, id, title, url);
   expect(text).toContain(`${NODE_TYPE_LABELS[type]}「${title}」`);
@@ -43,7 +43,9 @@ it.each(Object.keys(paths) as NodeType[])('渲染 %s 的通知交接，使用与
   expect(html).toContain('role="dialog"');
   expect(html).toContain(`查看${NODE_TYPE_LABELS[type]}`);
   expect(html).toContain('复制交接说明');
-  expect(html).toContain(renderToStaticMarkup(createElement(Fragment, null, text)));
+  expect(html).toContain(title);
+  expect(html).not.toContain('vspace show');
+  expect(html).not.toContain('<textarea');
   expect(html).not.toContain('handoff=');
   expect(html).not.toContain('#c-123');
 });

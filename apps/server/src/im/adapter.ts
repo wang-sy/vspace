@@ -16,7 +16,6 @@ export interface ImMessage {
   lines: string[];
   link: { text: string; url: string } | null;
   agentLink?: { text: string; url: string };
-  agentPrompt?: string;
 }
 
 /** Provider returned a definite rejection; no membership change was accepted. */

@@ -1,6 +1,6 @@
 // 通知规则：只订阅一种事件——新评论（含系统评论）。规则见 spec/05-notifications.md。
 import {
-  buildAgentHandoffPrompt, describeEvent,
+  describeEvent,
   NODE_TYPE_LABELS,
   isRestrictedClient, loadNotificationContext, parseEvent, type NotificationContext,
   type Db,
@@ -9,6 +9,7 @@ import {
   type SystemEvent,
 } from '@vspace/core';
 import type { ImMessage } from '../im/adapter.ts';
+import { cardExcerpt, nodeBusinessLines } from './business.ts';
 
 export type CommentRow = Awaited<ReturnType<Db['comment']['findUniqueOrThrow']>>;
 
@@ -43,11 +44,6 @@ function milestone(type: NodeType, event: SystemEvent | null): string | null {
   return null;
 }
 
-function excerpt(text: string, max = 140): string {
-  const flat = text.replace(/\s+/g, ' ').trim();
-  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-}
-
 /** 计算一条评论应该通知谁、发什么。每人只收一条，评论者本人不收。 */
 export async function planDelivery(db: Db, comment: CommentRow, publicUrl: string, savedContext?: NotificationContext): Promise<Delivery> {
   if (comment.retracted || isRestrictedClient(comment.clientName)) return { direct: [], chats: [] };
@@ -60,17 +56,12 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
   const { node, parent } = context;
   const actorId = comment.authorId ?? comment.actorId;
   const actor = actorId ? await db.user.findUnique({ where: { id: actorId } }) : null;
-  const who = actor?.name ?? '系统';
-  const where = `${NODE_TYPE_LABELS[type]}「${node.title}」`;
+  const who = cardExcerpt(actor?.name ?? '', 28) || '系统';
+  const title = cardExcerpt(node.title, 160) || NODE_TYPE_LABELS[type];
+  const where = `${NODE_TYPE_LABELS[type]}「${title}」`;
   const link = { text: `打开${NODE_TYPE_LABELS[type]}`, url: `${publicUrl}/${NODE_PATHS[type]}/${encodeURIComponent(comment.nodeId)}` };
-  const agentLink = { text: '复制给 Agent', url: link.url + '?handoff=agent' };
-  const agentPrompt = buildAgentHandoffPrompt(type, comment.nodeId, node.title, link.url);
-  const summary =
-    comment.kind === 'system' && event
-      ? describeEvent(event, type) + (comment.body ? `\n${comment.body}` : '')
-      : comment.body;
-  const lines = [excerpt(summary, 300)];
-
+  const agentType = type === 'topic' ? ' Topic ' : NODE_TYPE_LABELS[type];
+  const agentLink = { text: `给 Agent 的${agentType}链接`, url: link.url + '?handoff=agent' };
   const reasons = new Map<string, string>();
   const add = (id: string | null | undefined, title: string) => {
     if (id && id !== actorId && !reasons.has(id)) reasons.set(id, title);
@@ -150,14 +141,23 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
     if (node.chatId) chatIds.add(node.chatId);
     if (keyChange && parent?.chatId) chatIds.add(parent.chatId);
   }
-  const groupMessage = linkedHere && !keyChange
-    ? { title: `${where}已关联本群`, lines: [`此群将接收这项${NODE_TYPE_LABELS[type]}的进展通知。`], link, agentLink, agentPrompt }
-    : { title: `${where}${keyChange ?? '状态更新'}`, lines: [`${who}：${lines[0]}`], link, agentLink, agentPrompt };
   const recipients = reasons.size
     ? await db.user.findMany({ where: { id: { in: [...reasons.keys()] }, notifyEnabled: true }, select: { id: true } })
     : [];
+  if (!recipients.length && !chatIds.size) return { direct: [], chats: [] };
+  const facts = await nodeBusinessLines(db, type, comment.nodeId);
+  // 群绑定本身没有业务进展。合并编辑仍可展示同一事件中真正的业务变更。
+  const visibleEvent = event?.kind === 'changed' ? { ...event, changes: event.changes.filter(c => c.field !== 'chatId') } : event;
+  const change = visibleEvent && (visibleEvent.kind !== 'changed' || visibleEvent.changes.length)
+    ? cardExcerpt(describeEvent(visibleEvent, type), 120) : '';
+  const note = cardExcerpt(comment.body, 120);
+  const lines: string[] = [];
+  if (change) lines.push('本次进展 ' + change);
+  if (note) lines.push((comment.kind === 'user' ? '讨论 ' : '补充 ') + note);
+  lines.push(...facts);
+  const groupMessage = { title: where, lines, link, agentLink };
   return {
-    direct: recipients.map((u) => ({ userId: u.id, message: { title: reasons.get(u.id)!, lines, link, agentLink, agentPrompt } })),
+    direct: recipients.map((u) => ({ userId: u.id, message: { title: reasons.get(u.id)!, lines, link, agentLink } })),
     chats: [...chatIds].map((chatId) => ({ chatId, message: groupMessage })),
   };
 }

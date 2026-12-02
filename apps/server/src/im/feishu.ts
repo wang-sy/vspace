@@ -28,26 +28,26 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
   return (body.data ?? body) as T;
 }
 
-function notificationContent(message: ImMessage) {
+export function notificationContent(message: ImMessage) {
   if (!message.link) {
     const content = message.lines.map(text => [{ tag: 'text', text }]);
     return { msg_type: 'post', content: JSON.stringify({ zh_cn: { title: message.title, content } }) };
   }
 
-  const lines = message.agentLink && message.agentPrompt ? [...message.lines, message.agentPrompt] : message.lines;
-  const links = message.agentLink ? [message.link, message.agentLink] : [message.link];
-  const actions = links.map((link, index) => ({
-    tag: 'button',
-    type: index === 0 ? 'primary' : 'default',
-    text: { tag: 'plain_text', content: link.text },
-    url: link.url,
-  }));
-  // Feishu's 1.0 action row renders the same URL buttons on desktop and mobile.
+  const detail = { tag: 'button', type: 'primary', text: { tag: 'plain_text', content: message.link.text }, url: message.link.url };
+  // Feishu exposes “复制链接” on rich-text links. A URL button only opens its target.
+  const agent = message.agentLink;
+  const copyLink = agent && {
+    tag: 'markdown',
+    content: `[${agent.text}](${agent.url.replace(/[()]/g, c => c === '(' ? '%28' : '%29')}) · 右键复制链接`,
+  };
   const card = {
+    config: { update_multi: true },
     header: { title: { tag: 'plain_text', content: message.title } },
     elements: [
-      ...lines.map(content => ({ tag: 'div', text: { tag: 'plain_text', content } })),
-      { tag: 'action', layout: 'flow', actions },
+      ...(message.lines.length ? [{ tag: 'div', text: { tag: 'plain_text', content: message.lines.join('\n') } }] : []),
+      { tag: 'action', layout: 'flow', actions: [detail] },
+      ...(copyLink ? [copyLink] : []),
     ],
   };
   return { msg_type: 'interactive', content: JSON.stringify(card) };

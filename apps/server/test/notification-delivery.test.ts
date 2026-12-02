@@ -104,7 +104,7 @@ it('Noop 保留积压，多 worker 竞争只投递一次，过期租约可恢复
   expect(await db.notificationDelivery.findFirst()).toMatchObject({ status: 'uncertain', lastError: expect.stringContaining('应用已切换') });
 });
 
-it('私聊和群通知使用飞书原生按钮，保留相同正文、明确的跳转目标和各自的投递 UUID', async () => {
+it('私聊和群卡可以打开原事项并在会话内复制链接，旧指令不会进入消息', async () => {
   const requests: { to: string; receive_id: string; uuid: string; msg_type: string; content: string }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/tenant_access_token/internal')) {
@@ -115,7 +115,7 @@ it('私聊和群通知使用飞书原生按钮，保留相同正文、明确的�
   }));
   const im = new FeishuAdapter(config.feishu!);
   const link = { text: '打开需求', url: 'https://vspace.example/requirements/r1' };
-  const agentLink = { text: '复制给 Agent', url: link.url + '?handoff=agent' };
+  const agentLink = { text: '给 Agent 的需求链接', url: link.url + '?handoff=agent' };
   const agentPrompt = '请用 VSpace CLI 读取这个需求及关联任务，概括进展和下一步。' + link.url;
   const message = { title: '需求已完成', lines: ['正文里有 [说明](https://example.org) 和 <at id=all>', '第二行'], link, agentLink, agentPrompt };
   await im.sendDirect('ou_target', message, 'direct-key');
@@ -130,13 +130,13 @@ it('私聊和群通知使用飞书原生按钮，保留相同正文、明确的�
     ['open_id', 'ou_target', 'plain-key', 'post'],
   ]);
   const primary = { tag: 'button', type: 'primary', text: { tag: 'plain_text', content: link.text }, url: link.url };
-  const secondary = { tag: 'button', type: 'default', text: { tag: 'plain_text', content: agentLink.text }, url: agentLink.url };
   const card = {
+    config: { update_multi: true },
     header: { title: { tag: 'plain_text', content: message.title } },
     elements: [
-      ...message.lines.map(content => ({ tag: 'div', text: { tag: 'plain_text', content } })),
-      { tag: 'div', text: { tag: 'plain_text', content: agentPrompt } },
-      { tag: 'action', layout: 'flow', actions: [primary, secondary] },
+      { tag: 'div', text: { tag: 'plain_text', content: message.lines.join('\n') } },
+      { tag: 'action', layout: 'flow', actions: [primary] },
+      { tag: 'markdown', content: `[给 Agent 的需求链接](${agentLink.url}) · 右键复制链接` },
     ],
   };
   expect(JSON.parse(requests[0]!.content)).toEqual(card);
@@ -178,17 +178,18 @@ it('旧待发群通知沿用原 UUID 并补上受权限保护的交接入口', a
   const receipt = await db.notificationDelivery.findFirstOrThrow({ where: { recipient: 'oc_older_card' } });
   const original = JSON.parse(receipt.message) as ImMessage;
   delete original.agentLink;
-  delete original.agentPrompt;
+  const legacy = { ...original, title: '需求已关联本群', agentPrompt: '过期的话术' };
   await db.notificationDelivery.update({ where: { id: receipt.id }, data: {
-    message: JSON.stringify(original), nextAttemptAt: new Date(0),
+    message: JSON.stringify(legacy), nextAttemptAt: new Date(0),
   } });
   await processOutbox(deps);
   const detail = config.publicUrl + '/requirements/' + req.id;
   expect(send).toHaveBeenLastCalledWith('oc_older_card', expect.objectContaining({
     link: { text: '打开需求', url: detail },
-    agentLink: { text: '复制给 Agent', url: detail + '?handoff=agent' },
-    agentPrompt: expect.stringContaining(req.id),
+    title: `需求「${req.title}」`,
+    agentLink: { text: '给 Agent 的需求链接', url: detail + '?handoff=agent' },
   }), receipt.id);
+  expect(send.mock.lastCall?.[1]).not.toHaveProperty('agentPrompt');
 });
 
 it('首轮计划前换群和增添成员时，创建事件的消息不会进入新群或新成员私聊', async () => {
@@ -211,7 +212,8 @@ it('首轮计划前换群和增添成员时，创建事件的消息不会进入�
   for (const chat of ['oc_after', 'oc_transferred']) {
     const welcome = await db.notificationDelivery.findFirstOrThrow({ where: { recipient: chat } });
     const payload = JSON.parse(welcome.message) as ImMessage;
-    expect(payload.title).toContain('已关联本群');
+    expect(payload.title).toBe(`需求「${chat === 'oc_after' ? req.title : legacy.title}」`);
+    expect(payload.lines).toContainEqual(expect.stringContaining('状态'));
     expect(payload.agentLink?.url).toBe(payload.link?.url + '?handoff=agent');
     expect(payload.lines.join('')).not.toContain('oc_before');
   }
