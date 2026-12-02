@@ -71,22 +71,22 @@ export function LoginPage() {
     <AuthCard title="登录">
       <p className="mb-5 text-sm text-ink-2">团队的想法、需求和任务都在这里。</p>
       {error && <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>}
-      {options.data?.kntech && (
-        <Button variant="primary" className="h-11 w-full" disabled={busy} onClick={() => void login('kntech')}>
-          使用企业账号登录
-        </Button>
-      )}
       {(!options.data?.kntech || options.data.feishu) && (
         <form method="post" action={`/auth/feishu/login?next=${encodeURIComponent(safeNext)}`}>
-        <Button
-          variant={options.data?.kntech ? 'secondary' : 'primary'}
-          className={options.data?.kntech ? 'mt-3 h-11 w-full' : 'h-11 w-full'}
-          disabled={!options.data?.feishu || busy}
-          type="submit"
-        >
-          {options.data?.kntech ? '使用 VSpace 飞书账号登录（试点）' : '使用飞书登录'}
-        </Button>
+          <Button type="submit" variant="primary" className="h-11 w-full" disabled={!options.data?.feishu || busy}>
+            {options.data?.kntech ? '使用 VSpace 飞书账号登录' : '使用飞书登录'}
+          </Button>
         </form>
+      )}
+      {options.data?.kntech && (
+        <>
+          {options.data.feishu && (
+            <p className="mb-2 mt-4 text-[13px] text-ink-2">尚未开通 VSpace 飞书登录？过渡期间可继续使用原企业账号。</p>
+          )}
+          <Button variant={options.data.feishu ? 'secondary' : 'primary'} className="h-11 w-full" disabled={busy} onClick={() => void login('kntech')}>
+            {options.data.feishu ? '使用原企业账号登录' : '使用企业账号登录'}
+          </Button>
+        </>
       )}
       {options.data && !options.data.feishu && !options.data.kntech && (
         <p className="mt-2 text-[12px] text-ink-3">飞书登录未配置，请联系管理员。</p>

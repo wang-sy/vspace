@@ -78,7 +78,7 @@ export function SettingsPage() {
           </Prop>
           <Prop label="飞书通知">
             <div className="pt-1">
-              <Checkbox checked={m.notifyEnabled} onChange={(notifyEnabled) => save.mutate({ notifyEnabled })} label="被指派、需要验收、被 @ 时通过飞书通知我" />
+              <Checkbox checked={m.notifyEnabled} onChange={(notifyEnabled) => save.mutate({ notifyEnabled })} label="通过飞书私聊接收与我有关的关键进展、指派、验收和 @ 提醒" />
             </div>
           </Prop>
           {feishu.data?.available && <Prop label="飞书账号">
