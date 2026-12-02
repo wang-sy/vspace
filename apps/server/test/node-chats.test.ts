@@ -92,3 +92,26 @@ it('serves the same chat binding over REST, the CLI endpoint and MCP', async () 
   expect((await reply.json()).result.isError).toBeFalsy();
   expect((await db.requirement.findUniqueOrThrow({ where: { id: requirement.id } })).chatId).toBeNull();
 });
+
+it('KNTech 主登录期间只允许显式试点应用建群、同步和绑定，并沿用同一群边界', async () => {
+  const node = { type: 'task' as const, id: (await createTask(ctx, { title: '试点任务' })).id };
+  const env = {
+    AUTH_KNTECH_ENV: 'dev', PUBLIC_URL: 'https://vspace.dev.knoffice.tech',
+    FEISHU_APP_ID: 'vspace-test', FEISHU_APP_SECRET: 'dummy', FEISHU_TENANT_KEY: 'test',
+  };
+  const ordinary = { ...deps, config: loadConfig(env) };
+  const pilot = { ...deps, config: loadConfig({ ...env, VSPACE_FEISHU_LOGIN_PILOT_APP_ID: env.FEISHU_APP_ID }) };
+  expect(pilot.config.kntech).toBeTruthy();
+  expect(pilot.config.dedicatedFeishuLogin).toBe(false);
+
+  await expect(manageNodeChat(ordinary, ctx, node, { action: 'bind', chatId: 'oc_existing' })).rejects.toThrow('专属飞书应用');
+  await expect(manageNodeChat(ordinary, ctx, node, { action: 'create' })).rejects.toThrow('专属飞书应用');
+  await expect(manageNodeChat(pilot, ctx, node, { action: 'bind', chatId: 'oc_absent' })).rejects.toThrow('先将 VSpace 机器人加入');
+  await expect(manageNodeChat(pilot, ctx, node, { action: 'bind', chatId: 'oc_public' })).rejects.toThrow('仅可绑定本企业的飞书私有群');
+
+  const created = await manageNodeChat(pilot, ctx, node, { action: 'create' });
+  expect(created.created).toBe(true);
+  expect(await manageNodeChat(pilot, ctx, node, { action: 'create' })).toMatchObject({ created: false, chatId: created.chatId });
+  await expect(manageNodeChat(ordinary, ctx, node, { action: 'create' })).rejects.toThrow('专属飞书应用');
+  expect(await manageNodeChat(pilot, ctx, node, { action: 'bind', chatId: 'oc_existing' })).toMatchObject({ chatId: 'oc_existing' });
+});

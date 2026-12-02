@@ -21,6 +21,8 @@ class TestTransport extends NoopAdapter {
   override readonly name = 'test';
   calls: { to: string; key?: string }[] = [];
   failOnce = new Set<string>();
+  async isInChat(_id: string) { return true; }
+  async isInternalPrivateChat(_id: string) { return true; }
 
   override async sendDirect(to: string, _message: ImMessage, key?: string) {
     this.calls.push({ to, key });
@@ -169,13 +171,15 @@ it('独立投递重试前复核解绑、成员退出、通知开关和评论撤�
   expect(await db.notificationDelivery.count({ where: { status: 'skipped' } })).toBe(4);
 });
 
-it('专属应用群属性发生变化时停止群消息', async () => {
-  const writer = await createTestUser(db, '专属群操作人');
+it.each(['dedicated', 'pilot', 'native'])('%s 模式同样验证已钉住的租户和群成员', async mode => {
+  const writer = await createTestUser(db, '按租户验证群' + mode);
   await createRequirement(writer, { title: '已转外部的群', chatId: 'oc_external' });
+  await createRequirement(writer, { title: '机器人已退出', chatId: 'oc_left' });
   const im = new (class extends TestTransport {
-    async isInternalPrivateChat() { return false; }
+    override async isInChat(id: string) { return id !== 'oc_left'; }
+    override async isInternalPrivateChat(id: string) { return id !== 'oc_external'; }
   })();
-  await processOutbox({ db, config: { ...config, dedicatedFeishuLogin: true }, im });
+  await processOutbox({ db, config: { ...config, dedicatedFeishuLogin: mode === 'dedicated', pilotFeishuLogin: mode === 'pilot' }, im });
   expect(im.calls).toEqual([]);
-  expect(await db.notificationDelivery.findFirst()).toMatchObject({ status: 'skipped', firstSendAt: null });
+  expect(await db.notificationDelivery.count({ where: { status: 'skipped', firstSendAt: null } })).toBe(2);
 });

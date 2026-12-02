@@ -36,25 +36,28 @@ export async function signInWithNativeFeishu(db: Db, appId: string, profile: ImP
   });
 }
 
-export async function signInWithFeishu(
-  db: Db,
-  app: { appId: string; tenantKey: string },
-  profile: ImProfile,
-  legacy: KntechConfig | null,
-  legacyCookie: string | undefined,
-  lookupEmails?: (emails: string[]) => Promise<Map<string, string>>,
-  confirmedNew = false,
-) {
+export function feishuUnionHash(id?: string | null) {
+  return id && /^on_[A-Za-z0-9_-]+$/.test(id) ? sha256(id) : undefined;
+}
+
+type LookupEmails = (emails: string[]) => Promise<Map<string, string>>;
+type FeishuApplication = { appId: string; tenantKey: string };
+
+function requireTenant(app: FeishuApplication, profile: ImProfile) {
   if (!app.tenantKey || profile.tenantKey !== app.tenantKey || !/^ou_[a-zA-Z0-9_-]+$/.test(profile.imUserId)) {
     throw new HttpError(403, 'not_member', '请使用本企业的飞书账号登录。');
   }
-  const key = { appId: app.appId, openId: profile.imUserId };
-  const existing = await db.feishuIdentity.findUnique({ where: { appId_openId: key } });
-  if (existing) {
-    if (existing.tenantKey !== app.tenantKey) throw conflict();
-    return existing.userId;
-  }
+}
 
+async function fromDirectory(lookup: LookupEmails | undefined, emails: string[]) {
+  if (lookup) {
+    try { return await lookup(emails); }
+    catch { /* Surface one retryable error without including private directory data. */ }
+  }
+  throw new HttpError(503, 'directory_unavailable', '飞书通讯录验证暂时不可用，请稍后重试。');
+}
+
+async function checkRoster(db: Db, profile: ImProfile, legacy: KntechConfig | null, lookupEmails?: LookupEmails) {
   const enterpriseEmail = profile.enterpriseEmail?.trim().toLowerCase();
   const address = enterpriseEmail || profile.email?.trim().toLowerCase();
   const parts = address?.split('@');
@@ -63,25 +66,91 @@ export async function signInWithFeishu(
   if (inDomain && address) {
     if (address === enterpriseEmail) trustedEmail = address;
     else if (lookupEmails) {
-      let resolved: Map<string, string>;
-      try { resolved = await lookupEmails([address]); }
-      catch { throw new HttpError(503, 'directory_unavailable', '飞书通讯录验证暂时不可用，请稍后重试。'); }
-      if (resolved.get(address) === key.openId) trustedEmail = address;
+      const resolved = await fromDirectory(lookupEmails, [address]);
+      if (resolved.get(address) === profile.imUserId) trustedEmail = address;
       else if (legacy?.members.some(member => member.emailSha256 === sha256(address))) throw conflict();
     }
   }
   const digest = trustedEmail && sha256(trustedEmail);
   const unionId = profile.unionId;
-  const targets = new Set<string>();
   const roster = legacy?.members.filter(member =>
     (unionId && unionId === member.providerUserId) || (digest && member.emailSha256 === digest),
   ) ?? [];
   if (roster.length > 1) throw conflict();
-  for (const member of roster) targets.add(member.imUserId);
+  let match = roster[0];
+  if (!match && !trustedEmail) {
+    const candidates = legacy?.members.filter(m => m.enterpriseEmail) ?? [];
+    if (candidates.length) {
+      const unionProof = feishuUnionHash(unionId);
+      const owner = unionProof && await db.user.findUnique({ where: { legacyUnionIdHash: unionProof }, select: { imUserId: true } });
+      if (owner) return { address, trustedEmail, digest, unionId, roster: owner };
+      const mapped = await fromDirectory(lookupEmails, candidates.map(m => m.enterpriseEmail!));
+      const hits = candidates.filter(m => mapped.get(m.enterpriseEmail!) === profile.imUserId);
+      if (hits.length > 1) throw conflict();
+      match = hits[0];
+      trustedEmail = match?.enterpriseEmail;
+    }
+  }
+  if (match && ((digest && match.emailSha256 && digest !== match.emailSha256) ||
+      (unionId && match.providerUserId?.startsWith('on_') && unionId !== match.providerUserId))) throw conflict();
+  return { address: trustedEmail ?? address, trustedEmail, digest: trustedEmail && sha256(trustedEmail), unionId, roster: match };
+}
+
+export interface LinkChallenge { id: string; userId: string; feishuLinkHash: string }
+export const invalidLink = () => new HttpError(403, 'link_session', '关联会话已变更或过期，请从设置重新发起。');
+
+export async function finishAccountLink(
+  db: Db, app: FeishuApplication, profile: ImProfile, challenge: LinkChallenge, legacy: KntechConfig | null, lookup?: LookupEmails,
+) {
+  requireTenant(app, profile);
+  const { roster, digest, unionId } = await checkRoster(db, profile, legacy, lookup);
+  return db.$transaction(async tx => {
+    const now = new Date();
+    const used = await tx.session.updateMany({
+      where: { ...challenge, expiresAt: { gt: now }, feishuLinkExpiresAt: { gt: now } },
+      data: { feishuLinkHash: null, feishuLinkExpiresAt: null },
+    });
+    if (used.count !== 1) throw invalidLink();
+    const user = await tx.user.findUniqueOrThrow({ where: { id: challenge.userId } });
+    const unionProof = feishuUnionHash(unionId);
+    if (user.legacyUnionIdHash && unionProof && user.legacyUnionIdHash !== unionProof) throw conflict();
+    if (user.legacyEmailHash && user.legacyEmailHash !== digest && (!unionProof || user.legacyUnionIdHash !== unionProof)) throw conflict();
+    const own = legacy?.members.find(member => member.imUserId === user.imUserId);
+    if (roster && roster.imUserId !== user.imUserId) throw conflict();
+    if (own?.providerUserId?.startsWith('on_') && unionId && own.providerUserId !== unionId) throw conflict();
+    if (own?.emailSha256 && own.emailSha256 !== digest && (digest || !unionId || unionId !== own.providerUserId)) throw conflict();
+    const key = { appId: app.appId, openId: profile.imUserId };
+    const other = await tx.user.findFirst({ where: { id: { not: user.id }, imUserId: { in: [
+      key.openId, 'feishu:' + key.appId + ':' + key.openId,
+    ] } }, select: { id: true } });
+    if (other) throw conflict();
+    return bindIdentity(tx, key, user.id, app.tenantKey);
+  });
+}
+
+export async function signInWithFeishu(
+  db: Db,
+  app: FeishuApplication,
+  profile: ImProfile,
+  legacy: KntechConfig | null,
+  legacyCookie: string | undefined,
+  lookupEmails?: LookupEmails,
+  confirmedNew = false,
+) {
+  requireTenant(app, profile);
+  const key = { appId: app.appId, openId: profile.imUserId };
+  const existing = await db.feishuIdentity.findUnique({ where: { appId_openId: key } });
+  if (existing) {
+    if (existing.tenantKey !== app.tenantKey) throw conflict();
+    return existing.userId;
+  }
+
+  const { address, trustedEmail, digest, unionId, roster } = await checkRoster(db, profile, legacy, lookupEmails);
+  const targets = new Set(roster ? [roster.imUserId] : []);
 
   // On the first visit a still-valid old enterprise login can identify an unlisted historical account.
   // Outages must not provision a duplicate while attempting this migration.
-  if (legacy && legacyCookie && !roster.length) {
+  if (legacy && legacyCookie && !roster) {
     try {
       const verified = await verifyKntechMember(legacy, legacyCookie);
       if ((unionId && unionId === verified.providerUserId) || (trustedEmail && trustedEmail === verified.email)) {
@@ -96,6 +165,18 @@ export async function signInWithFeishu(
   targets.add(canonical);
 
   return db.$transaction(async tx => {
+    const unionProof = feishuUnionHash(unionId);
+    const witnesses = await tx.user.findMany({
+      where: { OR: [...(digest ? [{ legacyEmailHash: digest }] : []), ...(unionProof ? [{ legacyUnionIdHash: unionProof }] : [])] },
+      select: { imUserId: true, legacyUnionIdHash: true }, take: 2,
+    });
+    if (witnesses.length > 1) throw conflict();
+    if (witnesses[0]) {
+      const owner = witnesses[0];
+      if ((preferredId !== canonical && owner.imUserId !== preferredId) ||
+          (owner.legacyUnionIdHash && unionProof && owner.legacyUnionIdHash !== unionProof)) throw conflict();
+      targets.add(owner.imUserId);
+    }
     const raw = await tx.user.findUnique({ where: { imUserId: key.openId }, include: { feishuIdentities: true } });
     if (raw && !targets.has(raw.imUserId)) {
       // An upgraded native workspace may switch modes before anyone signs in under the new schema.
@@ -126,6 +207,7 @@ export async function signInWithFeishu(
       update: {},
       select: { id: true },
     });
+    if (digest || unionProof) await tx.user.update({ where: { id: account.id }, data: { legacyEmailHash: digest || undefined, legacyUnionIdHash: unionProof } });
     return bindIdentity(tx, key, account.id, app.tenantKey);
   });
 }

@@ -4,40 +4,65 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
 import { HttpError, requireActor, type AppContext, type AppEnv, type Deps } from '../http.ts';
-import { randomToken, sha256, userCode } from './crypto.ts';
+import { hmac, randomToken, sha256, userCode } from './crypto.ts';
 import { verifyKntechMember } from './kntech.ts';
-import { signInWithFeishu, signInWithNativeFeishu } from './feishu-identity.ts';
-import { endSession, issueApiToken, startSession } from './session.ts';
+import { consumeFeishuJoinTicket, issueFeishuJoinTicket, FEISHU_JOIN_TTL_SECONDS } from './feishu-join.ts';
+import { feishuUnionHash, finishAccountLink, invalidLink, signInWithFeishu, signInWithNativeFeishu } from './feishu-identity.ts';
+import { endSession, issueApiToken, SESSION_COOKIE, startSession } from './session.ts';
+
+import { safeNext } from './next.ts';
+export { safeNext } from './next.ts';
 
 const STATE_COOKIE = 'vspace_oauth_state';
 const DEVICE_TTL_SECONDS = 600;
-
-/** 只允许站内相对路径，防止登录后被跳转到外站。 */
-export function safeNext(next: string | undefined | null): string {
-  if (!next || !next.startsWith('/') || next.startsWith('//') || /[\\\t\r\n]/.test(next)) return '/';
-  return next;
-}
 
 export function authRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
 
   const dedicated = deps.config.dedicatedFeishuLogin;
+  const scoped = dedicated || deps.config.pilotFeishuLogin;
+  const linkApp = scoped && deps.im.canLogin && deps.config.feishu?.tenantKey ? deps.config.feishu : null;
   const kntech = dedicated ? null : deps.config.kntech;
-  const feishu = !kntech && deps.im.canLogin;
-  const devLogin = !kntech && !dedicated && deps.config.devLogin;
+  const feishu = (!kntech || !!linkApp) && deps.im.canLogin;
+  const devLogin = !kntech && !scoped && deps.config.devLogin;
   app.get('/api/auth/options', (c) =>
     c.json({ feishu, devLogin, kntech: !!kntech }),
   );
+
+  app.get('/auth/kntech', c => {
+    if (!kntech) throw new HttpError(404, 'not_found', '未配置企业登录');
+    const issuerLogin = new URL('/login', kntech.issuer);
+    issuerLogin.searchParams.set('redirect', new URL('/login?kntech=verified', deps.config.publicUrl).href);
+    return c.redirect(issuerLogin.href);
+  });
 
   app.post('/auth/kntech', async (c) => {
     if (!kntech) throw new HttpError(404, 'not_found', '未配置企业登录');
     if (c.req.header('origin') !== new URL(deps.config.publicUrl).origin) throw new HttpError(403, 'origin', '请从当前工作区登录。');
     const member = await verifyKntechMember(kntech, getCookie(c, kntech.cookie));
-    const user = await deps.db.user.upsert({
-      where: { imUserId: member.imUserId },
-      create: { imUserId: member.imUserId, name: member.name },
-      update: { imUserId: member.imUserId },
-      select: { id: true },
+    const user = await deps.db.$transaction(async tx => {
+      const subject = await tx.user.findUnique({ where: { imUserId: member.imUserId }, select: { id: true } });
+      const legacyUnionIdHash = feishuUnionHash(member.providerUserId);
+      const proof = { legacyEmailHash: member.emailSha256, legacyUnionIdHash };
+      const matches = await tx.user.findMany({
+        where: { OR: [...(member.emailSha256 ? [{ legacyEmailHash: member.emailSha256 }] : []),
+          ...(legacyUnionIdHash ? [{ legacyUnionIdHash }] : [])] }, select: { id: true, imUserId: true }, take: 2,
+      });
+      const owner = matches[0];
+      if (matches.length > 1 || (owner && subject && owner.id !== subject.id)) {
+        throw new HttpError(409, 'identity_conflict', '企业身份与现有账号的关联不一致。');
+      }
+      if (owner && !subject) {
+        if (!linkApp || !owner.imUserId.startsWith('feishu:' + linkApp.appId + ':')) {
+          throw new HttpError(409, 'identity_conflict', '企业身份与现有账号的关联不一致。');
+        }
+        return owner;
+      }
+      return tx.user.upsert({
+        where: { imUserId: member.imUserId },
+        create: { imUserId: member.imUserId, name: member.name, ...proof },
+        update: proof, select: { id: true },
+      });
     });
     await startSession(c, deps, user.id, member.expires);
     c.header('Cache-Control', 'no-store');
@@ -46,10 +71,8 @@ export function authRoutes(deps: Deps) {
 
   // ---------- 飞书登录 ----------
 
-  function beginFeishu(c: AppContext, newAccount = false) {
+  function beginFeishu(c: AppContext, state = randomToken(16), next = safeNext(c.req.query('next'))) {
     if (!feishu) return c.redirect('/login?error=feishu_unavailable');
-    const state = (newAccount ? 'join.' : '') + randomToken(16);
-    const next = safeNext(c.req.query('next'));
     setCookie(c, STATE_COOKIE, `${state}|${next}`, {
       httpOnly: true,
       sameSite: 'Lax',
@@ -57,14 +80,62 @@ export function authRoutes(deps: Deps) {
       maxAge: 600,
       secure: deps.config.publicUrl.startsWith('https://'),
     });
-    return c.redirect(deps.im.authorizeUrl(`${deps.config.publicUrl}/auth/feishu/callback`, state, dedicated), newAccount ? 303 : 302);
+    return c.redirect(deps.im.authorizeUrl(`${deps.config.publicUrl}/auth/feishu/callback`, state, scoped), c.req.method === 'POST' ? 303 : 302);
   }
   app.get('/auth/feishu', c => beginFeishu(c));
-  app.post('/auth/feishu/join', c => {
-    if (!dedicated || c.req.header('origin') !== new URL(deps.config.publicUrl).origin) {
+  app.post('/auth/feishu/join', async c => {
+    if (!linkApp || c.req.header('origin') !== new URL(deps.config.publicUrl).origin) {
       throw new HttpError(403, 'origin', '请从当前工作区确认加入。');
     }
-    return beginFeishu(c, true);
+    const ticket = await consumeFeishuJoinTicket(deps.db, linkApp, getCookie(c, STATE_COOKIE)).catch(error => {
+      if (error instanceof HttpError && error.code === 'join_expired' && c.req.header('accept')?.includes('text/html')) return null;
+      throw error;
+    });
+    if (!ticket) return c.redirect('/login?error=join_expired', 303);
+    const { profile, next } = ticket;
+    deleteCookie(c, STATE_COOKIE, { path: '/' });
+    const userId = await signInWithFeishu(deps.db, linkApp, profile, deps.config.kntech, undefined,
+      deps.im.lookupOpenIdsByEmail?.bind(deps.im), true);
+    await startSession(c, deps, userId);
+    return c.redirect(safeNext(next), 303);
+  });
+
+  function linkChallenge(c: AppContext, state: string) {
+    const actor = c.get('actor');
+    const token = getCookie(c, SESSION_COOKIE);
+    if (!linkApp || !token || actor?.via !== 'web') throw invalidLink();
+    return {
+      id: hmac(deps.config.sessionSecret, token), userId: actor.userId,
+      feishuLinkHash: sha256(JSON.stringify([state, actor.userId, linkApp.appId, linkApp.tenantKey])),
+    };
+  }
+
+  app.get('/api/me/feishu-link', async c => {
+    const actor = requireActor(c);
+    const row = linkApp && await deps.db.feishuIdentity.findFirst({
+      where: { appId: linkApp.appId, tenantKey: linkApp.tenantKey, userId: actor.userId }, select: { userId: true },
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json({ available: !!linkApp && actor.via === 'web', linked: !!row });
+  });
+
+  async function beginLink(c: AppContext, fromLogin: boolean) {
+    if (!linkApp) throw new HttpError(404, 'feishu_unavailable', '请先配置 VSpace 专属飞书应用');
+    if (c.req.header('origin') !== new URL(deps.config.publicUrl).origin) throw new HttpError(403, 'origin', '请从当前工作区设置发起关联。');
+    const state = (fromLogin ? 'migrate.' : 'link.') + randomToken(32);
+    const { id, userId, feishuLinkHash } = linkChallenge(c, state);
+    const now = Date.now();
+    const started = await deps.db.session.updateMany({
+      where: { id, userId, expiresAt: { gt: new Date(now) } },
+      data: { feishuLinkHash, feishuLinkExpiresAt: new Date(now + 600_000) },
+    });
+    if (started.count !== 1) throw invalidLink();
+    return beginFeishu(c, state, fromLogin ? safeNext(c.req.query('next')) : '/settings');
+  }
+  app.post('/auth/feishu/link', c => beginLink(c, false));
+  app.post('/auth/feishu/login', c => {
+    if (c.req.header('origin') !== new URL(deps.config.publicUrl).origin) throw new HttpError(403, 'origin', '请从当前工作区登录。');
+    return linkApp && c.get('actor')?.via === 'web' ? beginLink(c, true) : beginFeishu(c);
   });
 
   app.get('/auth/feishu/callback', async (c) => {
@@ -74,18 +145,45 @@ export function authRoutes(deps: Deps) {
     const separator = saved.indexOf('|');
     const state = separator < 0 ? '' : saved.slice(0, separator);
     const next = saved.slice(separator + 1);
+    const linking = state.startsWith('link.');
+    const failed = (code: string) => linking
+      ? c.redirect('/settings?' + new URLSearchParams({ feishuError: code }))
+      : c.redirect('/login?' + new URLSearchParams({ error: code, next: safeNext(next) }));
     const code = c.req.query('code');
     if (!code || !state || c.req.query('state') !== state) {
-      return c.redirect('/login?error=state');
+      return failed('state');
     }
     try {
-      const profile = await deps.im.exchangeCode(code, `${deps.config.publicUrl}/auth/feishu/callback`);
-      if (!deps.im.isTeamMember(profile)) return c.redirect('/login?error=not_member');
       const legacy = deps.config.kntech;
+      const challenge = linking || state.startsWith('migrate.') ? linkChallenge(c, state) : null;
+      if (challenge) {
+        const now = new Date();
+        const valid = await deps.db.session.findFirst({
+          where: { ...challenge, expiresAt: { gt: now }, feishuLinkExpiresAt: { gt: now } }, select: { id: true },
+        });
+        if (!valid) throw invalidLink();
+      }
+      const profile = await deps.im.exchangeCode(code, `${deps.config.publicUrl}/auth/feishu/callback`);
+      if (!deps.im.isTeamMember(profile)) return failed('not_member');
+      if (challenge && linkApp) {
+        const userId = await finishAccountLink(deps.db, linkApp, profile, challenge, legacy, deps.im.lookupOpenIdsByEmail?.bind(deps.im));
+        if (linking) return c.redirect('/settings?feishuLinked=1');
+        await startSession(c, deps, userId);
+        return c.redirect(safeNext(next));
+      }
       let userId: string;
-      if (dedicated && deps.config.feishu) {
-        userId = await signInWithFeishu(deps.db, deps.config.feishu, profile, legacy, legacy ? getCookie(c, legacy.cookie) : undefined,
-          deps.im.lookupOpenIdsByEmail?.bind(deps.im), state.startsWith('join.'));
+      if (scoped && deps.config.feishu) {
+        try {
+          userId = await signInWithFeishu(deps.db, deps.config.feishu, profile, legacy, legacy ? getCookie(c, legacy.cookie) : undefined,
+            deps.im.lookupOpenIdsByEmail?.bind(deps.im));
+        } catch (error) {
+          if (!(error instanceof HttpError) || error.code !== 'identity_unlinked') throw error;
+          const ticket = await issueFeishuJoinTicket(deps.db, deps.config.feishu, profile, safeNext(next));
+          setCookie(c, STATE_COOKIE, ticket, {
+            httpOnly: true, sameSite: 'Lax', secure: deps.config.publicUrl.startsWith('https://'), path: '/', maxAge: FEISHU_JOIN_TTL_SECONDS,
+          });
+          return failed(error.code);
+        }
       } else if (deps.config.feishu) {
         userId = await signInWithNativeFeishu(deps.db, deps.config.feishu.appId, profile);
       } else {
@@ -94,8 +192,7 @@ export function authRoutes(deps: Deps) {
       await startSession(c, deps, userId);
       return c.redirect(safeNext(next));
     } catch (error) {
-      if (error instanceof HttpError) return c.redirect('/login?' + new URLSearchParams({ error: error.code, next: safeNext(next) }));
-      return c.redirect('/login?error=feishu_failed');
+      return failed(error instanceof HttpError ? error.code : 'feishu_failed');
     }
   });
 

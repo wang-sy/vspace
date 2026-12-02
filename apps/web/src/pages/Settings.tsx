@@ -1,7 +1,9 @@
 // 设置：时区、通知、Agent 接入（MCP / 命令行）与已授权的访问令牌。
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
 import type { ApiTokenView } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
+import { authErrors } from '../lib/auth-errors.ts';
 import { useAction, useMe } from '../lib/hooks.ts';
 import { relativeTime } from '../lib/time.ts';
 import { Icon } from '../components/Icon.tsx';
@@ -34,6 +36,12 @@ function CodeLine({ text }: { text: string }) {
 
 export function SettingsPage() {
   const me = useMe();
+  const [params] = useSearchParams();
+  const linkError = params.get('feishuError');
+  const feishu = useQuery({
+    queryKey: ['me', 'feishu-link'],
+    queryFn: () => api.get<{ available: boolean; linked: boolean }>('/api/me/feishu-link'),
+  });
   const tokens = useQuery({ queryKey: ['tokens'], queryFn: () => api.get<ApiTokenView[]>('/api/tokens') });
   const save = useAction((patch: { timezone?: string; notifyEnabled?: boolean }) => api.patch('/api/me', patch), { success: '已保存' });
   const revoke = useAction((id: string) => api.del(`/api/tokens/${id}`), { success: '已撤销' });
@@ -73,6 +81,17 @@ export function SettingsPage() {
               <Checkbox checked={m.notifyEnabled} onChange={(notifyEnabled) => save.mutate({ notifyEnabled })} label="被指派、需要验收、被 @ 时通过飞书通知我" />
             </div>
           </Prop>
+          {feishu.data?.available && <Prop label="飞书账号">
+            <div className="space-y-2 pt-1">
+              {feishu.data.linked ? <span className="text-sm text-ink-2">已关联 VSpace 飞书账号</span> : (
+                <form method="post" action="/auth/feishu/link">
+                  <p className="mb-2 text-sm text-ink-2">用本企业的飞书账号关联当前成员「{m.name}」。</p>
+                  <Button type="submit" size="sm">关联 VSpace 飞书账号</Button>
+                </form>
+              )}
+              {linkError && <p role="alert" className="text-sm text-danger">{authErrors[linkError] ?? '飞书关联失败，请重试。'}</p>}
+            </div>
+          </Prop>}
         </div>
       </Section>
 

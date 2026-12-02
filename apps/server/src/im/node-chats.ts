@@ -39,10 +39,11 @@ async function loadNode(db: Db, node: ChatNode) {
 }
 
 function appIdForChat(deps: Deps) {
-  if (!deps.config.dedicatedFeishuLogin || !deps.config.feishu) {
+  const { dedicatedFeishuLogin, pilotFeishuLogin, feishu } = deps.config;
+  if ((!dedicatedFeishuLogin && !pilotFeishuLogin) || !feishu?.tenantKey.trim()) {
     throw new HttpError(503, 'feishu_unavailable', '请先配置并启用 VSpace 专属飞书应用');
   }
-  return deps.config.feishu.appId;
+  return feishu.appId;
 }
 
 export async function verifyChatBinding(deps: Deps, chatId: string) {

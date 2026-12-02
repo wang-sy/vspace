@@ -14,6 +14,7 @@ const member = z.object({
   subject: identifier.optional(),
   providerUserId: identifier.optional(),
   emailSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  enterpriseEmail: z.string().trim().toLowerCase().email().max(254).optional(),
 }).strict();
 
 const roster = z.object({
@@ -29,6 +30,9 @@ export function buildKntechConfig(env: 'prod' | 'dev', input: unknown) {
   const { members, emailDomains } = parsed.data;
   const registered = new Set<string>();
   for (const m of members) {
+    if (m.enterpriseEmail && (!emailDomains.includes(m.enterpriseEmail.split('@')[1]!) || sha256(m.enterpriseEmail) !== m.emailSha256)) {
+      throw new Error('KNTech 名册的企业邮箱与已核验的域或摘要不一致');
+    }
     if (!m.subject && !m.providerUserId && !(m.emailSha256 && emailDomains.length)) throw new Error('KNTech 成员缺少可验证的身份');
     for (const [kind, value] of Object.entries(m)) {
       if (registered.has(kind + ':' + value)) throw new Error('KNTech 登录名册包含重复身份');
@@ -98,6 +102,7 @@ export async function verifyKntechMember(config: KntechConfig, token: string | u
   return {
     imUserId: matched?.imUserId ?? config.accountPrefix + sha256(user.sub),
     providerUserId: user.providerUserId,
+    emailSha256: digest,
     email,
     name: user.name?.trim() || email || user.sub,
     expires,

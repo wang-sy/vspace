@@ -79,7 +79,7 @@ export async function rotateApiToken(deps: Deps, refreshToken: string): Promise<
 
 function memberScope(deps: Deps) {
   const kntech = deps.config.kntech;
-  const feishu = deps.config.dedicatedFeishuLogin && deps.config.feishu;
+  const feishu = (deps.config.dedicatedFeishuLogin || deps.config.pilotFeishuLogin) && deps.config.feishu;
   const legacy = kntech ? [
     { imUserId: { startsWith: kntech.accountPrefix } },
     { imUserId: { in: kntech.members.map(m => m.imUserId) } },

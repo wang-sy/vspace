@@ -11,24 +11,28 @@ export async function resolveFeishuRecipients(
   if (!app || !userIds.length) return found;
   const ids = [...new Set(userIds)];
   const bindings = await deps.db.feishuIdentity.findMany({
-    where: { appId: app.appId, ...(app.tenantKey && { tenantKey: app.tenantKey }), userId: { in: ids } },
-    select: { userId: true, openId: true },
+    where: { appId: app.appId, userId: { in: ids } },
+    select: { userId: true, openId: true, tenantKey: true },
   });
-  for (const row of bindings) found.set(row.userId, row.openId);
+  const boundIds = new Set(bindings.map(row => row.userId));
+  for (const row of bindings) {
+    if (!app.tenantKey || row.tenantKey === app.tenantKey) found.set(row.userId, row.openId);
+  }
 
   // Before a roster member's first login we can independently match its pinned
   // enterprise email with this app's directory. Never reuse another app's open_id.
   const roster = deps.config.kntech;
-  if (!roster?.members.length || !deps.im.lookupOpenIdsByEmail || found.size === ids.length) return found;
+  if (!roster?.members.length || !deps.im.lookupOpenIdsByEmail || boundIds.size === ids.length) return found;
   const users = await deps.db.user.findMany({
-    where: { id: { in: ids.filter(id => !found.has(id)) }, email: { not: null } },
+    where: { id: { in: ids.filter(id => !boundIds.has(id)) } },
     select: { id: true, imUserId: true, email: true },
   });
-  const expected = new Map(roster.members.map(m => [m.imUserId, m.emailSha256]));
+  const expected = new Map(roster.members.map(m => [m.imUserId, m]));
   const verified = new Map<string, string>();
   for (const user of users) {
-    const email = user.email?.trim().toLowerCase();
-    if (!email || expected.get(user.imUserId) !== sha256(email)) continue;
+    const member = expected.get(user.imUserId);
+    const email = member?.enterpriseEmail ?? user.email?.trim().toLowerCase();
+    if (!email || member?.emailSha256 !== sha256(email)) continue;
     if (roster.emailDomains.includes(email.split('@')[1] ?? '')) verified.set(email, user.id);
   }
   if (!verified.size) return found;

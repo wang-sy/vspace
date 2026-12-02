@@ -159,7 +159,44 @@ it('asks before provisioning an uncertain account and accepts the join decision 
   expect(first.headers.get('location')).toContain('identity_unlinked');
   expect(await db.feishuIdentity.count({ where: { openId: 'ou_no_email' } })).toBe(0);
   expect((await app.request('/auth/feishu/join', { method: 'POST', headers: { origin: 'https://elsewhere.example' } })).status).toBe(403);
-  const join = await app.request('/auth/feishu/join?next=/mine', { method: 'POST', headers: { origin: config.publicUrl } });
-  expect((await callback(join)).headers.get('location')).toBe('/mine');
+  const joinCookie = first.headers.getSetCookie().reverse().find(value => value.startsWith('vspace_oauth_state=') && !value.includes('Max-Age=0'))!.split(';')[0]!;
+  const request = () => app.request('/auth/feishu/join?next=/ignore-client-supplied-path', {
+    method: 'POST', headers: { origin: config.publicUrl, cookie: joinCookie },
+  });
+  const join = await request();
+  expect(join.status).toBe(303);
+  expect(join.headers.get('location')).toBe('/mine');
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect((await request()).status).toBe(403);
   expect(await db.feishuIdentity.count({ where: { openId: 'ou_no_email' } })).toBe(1);
+});
+
+it('validates the private roster email against its frozen digest and domain on startup', () => {
+  const email = 'fixture-roster@corp.example';
+  const member = { imUserId: 'ou_pinned_fixture', emailSha256: sha256(email), enterpriseEmail: '  ' + email.toUpperCase() + '  ' };
+  const load = (entry: object, domains = ['corp.example']) => buildKntechConfig('prod', { members: [entry], emailDomains: domains });
+  expect(load(member).members[0]?.enterpriseEmail).toBe(email);
+  expect(() => load(member, ['other.example'])).toThrow('域或摘要');
+  expect(() => load({ ...member, emailSha256: undefined })).toThrow('域或摘要');
+  expect(() => load({ ...member, emailSha256: sha256('wrong') })).toThrow('域或摘要');
+});
+
+it('claims a missing-email imported account through the VSpace directory exactly once and rejects collisions', async () => {
+  const addresses = ['private-one@corp.example', 'private-two@corp.example'];
+  const records = addresses.map((enterpriseEmail, i) => ({ imUserId: 'ou_private_legacy_' + i, enterpriseEmail, emailSha256: sha256(enterpriseEmail) }));
+  const known = buildKntechConfig('prod', { members: records, emailDomains: ['corp.example'] });
+  const old = await db.user.create({ data: { imUserId: records[0]!.imUserId, name: '历史导入' } });
+  const noMail = { ...profile, name: '合成用户', imUserId: 'ou_private_current', email: null };
+  const bad = { ...noMail, imUserId: 'ou_bad_duplicate' };
+  const lookup = vi.fn().mockRejectedValueOnce(Error('mock outage'))
+    .mockResolvedValueOnce(new Map(addresses.map(addr => [addr, bad.imUserId])))
+    .mockResolvedValueOnce(new Map([[addresses[0], noMail.imUserId]]));
+  await expect(signInWithFeishu(db, provider, bad, known, undefined, lookup)).rejects.toMatchObject({ code: 'directory_unavailable' });
+  await expect(signInWithFeishu(db, provider, bad, known, undefined, lookup)).rejects.toMatchObject({ code: 'identity_conflict' });
+  expect(await db.feishuIdentity.count({ where: { openId: bad.imUserId } })).toBe(0);
+  expect(await signInWithFeishu(db, provider, noMail, known, undefined, lookup)).toBe(old.id);
+  expect(await signInWithFeishu(db, provider, noMail, known, undefined, lookup)).toBe(old.id);
+  expect(lookup).toHaveBeenCalledTimes(3);
+  expect(lookup).toHaveBeenLastCalledWith(addresses);
+  expect((await db.user.findUniqueOrThrow({ where: { id: old.id } })).email).toBeNull();
 });

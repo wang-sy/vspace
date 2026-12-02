@@ -1,8 +1,9 @@
 // 登录与授权相关的独立页面：不显示侧栏，居中卡片。
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { api, errorMessage } from '../lib/api.ts';
+import { api, ApiError, errorMessage } from '../lib/api.ts';
+import { authErrors } from '../lib/auth-errors.ts';
 import { Button, Input } from '../components/ui.tsx';
 
 export function AuthCard({ title, children }: { title: string; children: ReactNode }) {
@@ -20,28 +21,33 @@ export function AuthCard({ title, children }: { title: string; children: ReactNo
   );
 }
 
-const ERRORS: Record<string, string> = {
-  feishu_unavailable: '服务器还没有配置飞书登录。',
-  feishu_failed: '飞书登录失败，请重试。',
-  not_member: '请使用本企业的飞书账号登录。',
-  identity_conflict: '飞书身份和现有账号的关联不一致，请联系管理员核对。',
-  kntech_unavailable: '暂时无法验证原有企业身份，请稍后重试。',
-  directory_unavailable: '飞书通讯录暂时无法验证身份，请稍后重试。',
-  identity_unlinked: '暂时无法确认你在 VSpace 的原账号。已有需求或任务的成员请联系管理员核对。首次使用可创建新账号。',
-  state: '登录已过期，请重新发起。',
-};
-
 export function LoginPage() {
   const [params] = useSearchParams();
-  const next = params.get('next') || '/mine';
-  const safeNext = next.startsWith('/') && !next.startsWith('//') && !/[\\\t\r\n]/.test(next) ? next : '/mine';
+  const verified = params.get('kntech') === 'verified';
+  const [safeNext] = useState(() => {
+    let next = params.get('next');
+    try { if (verified) next = sessionStorage.getItem('vspace.kntech.next') || next; } catch { /* Storage may be disabled. */ }
+    return next?.startsWith('/') && !next.startsWith('//') && !/[\\\t\r\n]/.test(next) ? next : '/mine';
+  });
   const options = useQuery({
     queryKey: ['auth-options'],
     queryFn: () => api.get<{ feishu: boolean; devLogin: boolean; kntech: boolean }>('/api/auth/options'),
   });
   const [username, setUsername] = useState('');
-  const [error, setError] = useState(params.get('error') ? (ERRORS[params.get('error')!] ?? '登录失败，请重试。') : '');
+  const [error, setError] = useState(params.get('error') ? (authErrors[params.get('error')!] ?? '登录失败，请重试。') : '');
   const [busy, setBusy] = useState(false);
+  const returned = useRef(false);
+  useEffect(() => {
+    if (!verified || !options.data?.kntech || returned.current) return;
+    returned.current = true;
+    try { sessionStorage.removeItem('vspace.kntech.next'); } catch { /* Optional storage. */ }
+    window.history.replaceState(window.history.state, '', '/login?' + new URLSearchParams({ next: safeNext }));
+    setBusy(true);
+    api.post('/auth/kntech').then(() => window.location.replace(safeNext)).catch(e => {
+      setError(errorMessage(e));
+      setBusy(false);
+    });
+  }, [verified, options.data?.kntech, safeNext]);
 
   const login = async (method: 'dev' | 'kntech') => {
     if (method === 'dev' && !username.trim()) return;
@@ -51,6 +57,11 @@ export function LoginPage() {
       else await api.post('/auth/dev-login', { username: username.trim() });
       window.location.assign(safeNext);
     } catch (e) {
+      if (method === 'kntech' && e instanceof ApiError && e.status === 401 && e.code === 'kntech_login') {
+        try { sessionStorage.setItem('vspace.kntech.next', safeNext); } catch { /* Return to the workspace home if unavailable. */ }
+        window.location.assign('/auth/kntech');
+        return;
+      }
       setError(errorMessage(e));
       setBusy(false);
     }
@@ -60,19 +71,22 @@ export function LoginPage() {
     <AuthCard title="登录">
       <p className="mb-5 text-sm text-ink-2">团队的想法、需求和任务都在这里。</p>
       {error && <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-[13px] text-red-700">{error}</div>}
-      {options.data?.kntech ? (
+      {options.data?.kntech && (
         <Button variant="primary" className="h-11 w-full" disabled={busy} onClick={() => void login('kntech')}>
           使用企业账号登录
         </Button>
-      ) : (
+      )}
+      {(!options.data?.kntech || options.data.feishu) && (
+        <form method="post" action={`/auth/feishu/login?next=${encodeURIComponent(safeNext)}`}>
         <Button
-          variant="primary"
-          className="h-11 w-full"
-          disabled={!options.data?.feishu}
-          onClick={() => window.location.assign(`/auth/feishu?next=${encodeURIComponent(safeNext)}`)}
+          variant={options.data?.kntech ? 'secondary' : 'primary'}
+          className={options.data?.kntech ? 'mt-3 h-11 w-full' : 'h-11 w-full'}
+          disabled={!options.data?.feishu || busy}
+          type="submit"
         >
-          使用飞书登录
+          {options.data?.kntech ? '使用 VSpace 飞书账号登录（试点）' : '使用飞书登录'}
         </Button>
+        </form>
       )}
       {options.data && !options.data.feishu && !options.data.kntech && (
         <p className="mt-2 text-[12px] text-ink-3">飞书登录未配置，请联系管理员。</p>

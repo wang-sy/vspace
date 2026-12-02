@@ -14,6 +14,8 @@ datasource db {
 model User {
   id            String   @id @default(cuid())
   imUserId      String   @unique
+  legacyEmailHash String? @unique
+  legacyUnionIdHash String? @unique
   name          String
   avatarUrl     String?
   email         String?
@@ -40,11 +42,29 @@ model FeishuIdentity {
   @@unique([appId, userId])
 }
 
+model FeishuJoinTicket {
+  tokenHash       String   @id
+  appId           String
+  tenantKey       String
+  openId          String
+  name            String
+  avatarUrl       String?
+  email           String?
+  enterpriseEmail String?
+  unionId         String?
+  next            String
+  expiresAt       DateTime
+
+  @@index([expiresAt])
+}
+
 model Session {
   id        String   @id
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   expiresAt DateTime
+  feishuLinkHash String?
+  feishuLinkExpiresAt DateTime?
   createdAt DateTime @default(now())
 
   @@index([userId])

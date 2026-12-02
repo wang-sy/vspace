@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { serve } from '@hono/node-server';
 import { createDb } from '@vspace/core';
 import { createApp } from './app.ts';
+import { startFeishuJoinTicketCleanup } from './auth/feishu-join.ts';
 import { loadConfig } from './config.ts';
 import { NoopAdapter, type ImAdapter } from './im/adapter.ts';
 import { FeishuAdapter } from './im/feishu.ts';
@@ -21,6 +22,7 @@ const defaultDist = resolve(fileURLToPath(new URL('.', import.meta.url)), '../..
 if (!config.webDist && existsSync(defaultDist)) config.webDist = defaultDist;
 
 const db = createDb();
+const stopJoinTicketCleanup = startFeishuJoinTicketCleanup(db);
 const im: ImAdapter = config.feishu ? new FeishuAdapter(config.feishu) : new NoopAdapter();
 const app = createApp({ db, config, im });
 const stopWorker = startWorker({ db, im, config });
@@ -34,6 +36,7 @@ const server = serve({ fetch: app.fetch, hostname: config.host, port: config.por
 
 const shutdown = () => {
   stopWorker();
+  stopJoinTicketCleanup();
   server.close();
   void db.$disconnect().finally(() => process.exit(0));
 };

@@ -42,6 +42,8 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 
 在企业部署中，设置 `FEISHU_TENANT_KEY` 和 `VSPACE_FEISHU_LOGIN=true`，以 VSpace 自建应用登录并校验企业身份。首次登录会尝试关联原有账号，以保留事项归属。应用需要开通机器人、以应用身份发消息、建群、查看群信息、查看和添加群成员，以及登录所用的用户邮箱和邮箱查人权限。应用的可用范围应覆盖要登录和接收通知的成员。
 
+从现有企业登录迁移时，可先将 `VSPACE_FEISHU_LOGIN_PILOT_APP_ID` 设为专属应用的 App ID，并保留原主登录。成员使用 VSpace 飞书登录一次即可关联已核实的历史身份，原有需求、任务、评论及个人设置仍归原账号。登录中的成员也可以从设置发起关联。首次加入需要确认时，服务端在五分钟内复用本次飞书授权。应用可用范围覆盖团队后，再将 `VSPACE_FEISHU_LOGIN` 设为 `true`。
+
 Topic、需求和任务的详情页都可以创建协作群或绑定已有的企业内部私有群。创建后可以同步新增成员。创建、完成、取消和归档会通知本层和直属上层的相关人及已绑定群。普通状态变化只发到当前群，验收、指派和阻塞按职责提醒。完整规则和重试行为见[分层通知](spec/05-notifications.md)。
 
 ## 部署
@@ -65,15 +67,19 @@ claude mcp add --transport http vspace https://vspace.example.com/mcp
 npm i -g ./apps/cli          # 或 node apps/cli/bin/vspace.mjs
 vspace login --server https://vspace.example.com
 vspace mine
-vspace idea add "每日挑战关卡"
-vspace task add "补充埋点文档" --req <需求ID>
-vspace status task <任务ID> done
-vspace call search '{"query":"分享"}'
+vspace topic add "支付体验"
+vspace req add "续费说明" --topic "支付体验" --priority P1
+vspace reqs --topic "支付体验" --priority P1 --page-info
+vspace show req <需求ID> --include-comments
+vspace board --topic "支付体验"
+vspace tools describe update_requirement
 ```
 
 **Skill**：[packages/skill/SKILL.md](packages/skill/SKILL.md) 告诉 Agent 何时用哪个工具、要遵守哪些规则。
 
-授权过的 MCP 客户端和命令行可以在网页「设置」里查看和撤销。
+`vspace <命令> --help` 显示该命令接受的选项。`vspace tools describe <工具名>` 查看服务器声明的参数。复杂请求可以用 `vspace call <工具名> @请求.json` 或 `vspace call <工具名> -` 从文件或标准输入读取。脚本加 `--json`，通过退出码判断成功或失败。
+
+首次授权由本人确认。已授权的 MCP 客户端和命令行可以在网页「设置」里查看和撤销。
 
 ## 目录
 
@@ -91,8 +97,8 @@ deploy          Docker 部署
 
 ## 看板和甘特图
 
-侧栏的「看板」跨 Topic 展示需求或任务；可按 Topic、成员、角色、优先级、类型和关键词筛选，并可按 Topic、负责人或角色分泳道。拖动卡片更新状态，失败时显示服务端原因。Topic 页面也提供对应页签。甘特图按 Topic 或负责人展示需求及展开的任务；需求两端可调整计划开始和截止日期，任务可调整截止日期。筛选保存在链接中，可分享给其他团队成员。
+侧栏的看板按状态展示需求卡片，卡片中可以展开子任务。网页和 `vspace board` 默认看需求，CLI 加 `--include-tasks` 同时统计任务。MCP 的 `board_summary` 默认合计两者，`byNodeType` 分开给出需求数和任务数。传 `includeTasks:false` 可取得需求看板的计数。
 
-Agent 可调用 `board_summary` 获取状态、Topic 计数（传 `includePersonSummary: true` 可附带成员计数）和逾期、阻塞事项；`timeline` 获取需求和日期，传 `includeTasks: true` 包含任务，`from`、`to` 接受 `YYYY-MM-DD`。二者支持 `topicIds`、`memberId`、`role`、`status`、`priority`、`type`、`mine`、`overdue`、`blocked`、`unfinished`、`query` 筛选；同样可通过 `vspace call`、MCP 或 `/api/tools/:name` 调用。
+`vspace timeline --from 2026-12-01 --to 2026-12-07 --include-tasks` 按甘特窗口查看排期。MCP 的 `timeline` 可选 `dateMode:"gantt"` 查看计划和实际活动，或用缺省的 `lifecycle` 筛选存续区间。要回答“本周发生了什么”，使用 `get_activity`，传日期、`includeReplies:true` 和可选的 Topic，按 `nextOffset` 读取后续页。
 
 团队概览和周报默认围绕 Topic、需求进展与风险，不排名或比较成员；`get_dashboard` 只有明确传 `groupBy: "member"` 才返回成员工作列表。动态以事项为主语，操作人作为次要信息。

@@ -23,18 +23,35 @@ it('uses only this app and tenant, and cross-checks roster-pinned addresses befo
   ] });
   const config = loadConfig({});
   config.feishu = { appId, tenantKey, appSecret: 'test-only' };
-  config.kntech = buildKntechConfig('prod', { emailDomains: ['example.org'], members: [old!, conflict!].map(u => ({
+  config.kntech = buildKntechConfig('prod', { emailDomains: ['example.org'], members: [old!, conflict!, foreign!].map(u => ({
     imUserId: u.imUserId, emailSha256: sha256(u.email!),
   })) });
   const lookupOpenIdsByEmail = vi.fn(async () => new Map([
-    [old!.email!, 'ou_correct'], [conflict!.email!, 'ou_current'],
+    [old!.email!, 'ou_correct'], [conflict!.email!, 'ou_current'], [foreign!.email!, 'ou_directory_foreign'],
   ]));
   const im = Object.assign(new NoopAdapter(), { lookupOpenIdsByEmail });
   const result = await resolveFeishuRecipients({ db, config, im }, users.map(u => u.id));
   expect(result).toEqual(new Map([[linked!.id, 'ou_current'], [old!.id, 'ou_correct']]));
   expect(lookupOpenIdsByEmail).toHaveBeenCalledTimes(1);
   expect(lookupOpenIdsByEmail.mock.calls.flat(Infinity)).not.toContain(unverified!.email);
+  expect(lookupOpenIdsByEmail.mock.calls.flat(Infinity)).not.toContain(foreign!.email);
   lookupOpenIdsByEmail.mockRejectedValueOnce(new Error('directory unavailable'));
   expect(await resolveFeishuRecipients({ db, config, im }, users.map(u => u.id)))
     .toEqual(new Map([[linked!.id, 'ou_current']]));
+});
+
+it('resolves empty-email imports from the verified private roster but always retains an existing app binding', async () => {
+  const config = loadConfig({ FEISHU_APP_ID: 'fixture-app', FEISHU_APP_SECRET: 'test', FEISHU_TENANT_KEY: 'fixture-team' });
+  const registered = ['first', 'second'].map(k => {
+    const address = k + '@corp.example';
+    return { imUserId: 'ou_historical_' + k, enterpriseEmail: address, emailSha256: sha256(address) };
+  });
+  config.kntech = buildKntechConfig('prod', { members: registered, emailDomains: ['corp.example'] });
+  const [first, second] = await Promise.all(registered.map(m => db.user.create({ data: { imUserId: m.imUserId, name: '无邮箱历史账号' } })));
+  await db.feishuIdentity.create({ data: { appId: config.feishu!.appId, tenantKey: config.feishu!.tenantKey, openId: 'ou_already', userId: first!.id } });
+  const lookupOpenIdsByEmail = vi.fn().mockResolvedValue(new Map([[registered[1]!.enterpriseEmail, 'ou_directory_second']]));
+  const im = Object.assign(new NoopAdapter(), { lookupOpenIdsByEmail });
+  expect(await resolveFeishuRecipients({ db, config, im }, [first!.id, second!.id]))
+    .toEqual(new Map([[first!.id, 'ou_already'], [second!.id, 'ou_directory_second']]));
+  expect(lookupOpenIdsByEmail).toHaveBeenCalledExactlyOnceWith([registered[1]!.enterpriseEmail]);
 });

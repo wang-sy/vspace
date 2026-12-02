@@ -113,11 +113,13 @@ async function deliver(deps: Deps, target: Receipt, address: string) {
   }
 
   try {
-    if (target.kind === 'chat' && deps.config.dedicatedFeishuLogin) {
-      if (!deps.im.isInternalPrivateChat) throw new Error('无法核实飞书群属性');
-      if (!await deps.im.isInternalPrivateChat(address)) {
+    if (target.kind === 'chat' && deps.config.feishu?.tenantKey.trim()) {
+      if (!deps.im.isInChat || !deps.im.isInternalPrivateChat) throw new Error('无法核实飞书群成员和群属性');
+      const joined = await deps.im.isInChat(address);
+      if (!joined || !await deps.im.isInternalPrivateChat(address)) {
         await receipts.updateMany({ where: owned, data: {
-          status: 'skipped', leaseToken: null, lastError: '群已不属于当前企业私有群',
+          status: 'skipped', leaseToken: null,
+          lastError: joined ? '群已不属于当前企业私有群' : '当前应用机器人已不在群内',
         } });
         return;
       }
