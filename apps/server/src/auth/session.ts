@@ -79,12 +79,15 @@ export async function rotateApiToken(deps: Deps, refreshToken: string): Promise<
 
 function memberScope(deps: Deps) {
   const kntech = deps.config.kntech;
-  return kntech ? {
-    user: { OR: [
-      { imUserId: { startsWith: kntech.accountPrefix } },
-      { imUserId: { in: kntech.members.map(m => m.imUserId) } },
-    ] },
-  } : {};
+  const feishu = deps.config.dedicatedFeishuLogin && deps.config.feishu;
+  const legacy = kntech ? [
+    { imUserId: { startsWith: kntech.accountPrefix } },
+    { imUserId: { in: kntech.members.map(m => m.imUserId) } },
+  ] : [];
+  if (feishu) {
+    return { user: { OR: [...legacy, { feishuIdentities: { some: { appId: feishu.appId, tenantKey: feishu.tenantKey } } }] } };
+  }
+  return kntech ? { user: { OR: legacy } } : {};
 }
 
 async function actorFromBearer(deps: Deps, token: string): Promise<Actor | null> {

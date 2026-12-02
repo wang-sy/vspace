@@ -7,6 +7,7 @@ import { api } from '../lib/api.ts';
 import { useUpdate, type Patch } from '../lib/hooks.ts';
 import { fullTime, relativeTime } from '../lib/time.ts';
 import { CommentStream } from '../components/Comments.tsx';
+import { FeishuChat } from '../components/FeishuChat.tsx';
 import { useReasonDialog } from '../components/Dialog.tsx';
 import {
   DatePicker,
@@ -90,6 +91,7 @@ function TaskView({ t }: { t: TaskDetail }) {
 
   const side = (
     <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <SideBlock title="飞书群"><FeishuChat key={t.id} kind="tasks" id={t.id} name={t.title} chatId={t.chatId} /></SideBlock>
       <SideBlock>
         <Members type="task" value={t.members} onChange={(members) => update.mutateAsync({ members: memberPayload(members) })} />
       </SideBlock>

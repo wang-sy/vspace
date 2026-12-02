@@ -33,3 +33,7 @@ export * from './domain/users.ts';
 export { changeMember } from './domain/members.ts';
 
 export { requirementClosedAt } from './domain/closure.ts';
+
+export { bindNodeChat, type ChatNode } from './domain/node-chats.ts';
+
+export { loadNotificationContext, type NotificationContext } from './domain/notification-context.ts';

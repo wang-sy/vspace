@@ -33,11 +33,15 @@ export class FeishuAdapter implements ImAdapter {
 
   constructor(private readonly options: FeishuOptions) {}
 
-  authorizeUrl(redirectUri: string, state: string): string {
+  authorizeUrl(redirectUri: string, state: string, dedicated = false): string {
     const url = new URL(`${ACCOUNTS}/authen/v1/authorize`);
     url.searchParams.set('client_id', this.options.appId);
     url.searchParams.set('redirect_uri', redirectUri);
     url.searchParams.set('state', state);
+    if (dedicated) {
+      url.searchParams.set('scope', 'contact:user.email:readonly');
+      url.searchParams.set('target_tenant', this.options.tenantKey);
+    }
     return url.toString();
   }
 
@@ -55,6 +59,7 @@ export class FeishuAdapter implements ImAdapter {
     });
     const info = await call<{
       open_id: string;
+      union_id?: string;
       name: string;
       avatar_url?: string;
       email?: string;
@@ -68,6 +73,8 @@ export class FeishuAdapter implements ImAdapter {
       name: info.name,
       avatarUrl: info.avatar_url ?? null,
       email: info.enterprise_email || info.email || null,
+      enterpriseEmail: info.enterprise_email ?? null,
+      unionId: info.union_id ?? null,
       tenantKey: info.tenant_key ?? null,
     };
   }
@@ -76,27 +83,113 @@ export class FeishuAdapter implements ImAdapter {
     return !this.options.tenantKey || profile.tenantKey === this.options.tenantKey;
   }
 
-  async sendDirect(imUserId: string, message: ImMessage): Promise<void> {
-    await this.send('open_id', imUserId, message);
+  async lookupOpenIdsByEmail(emails: string[]): Promise<Map<string, string>> {
+    const addresses = [...new Set(emails.map(email => email.trim().toLowerCase()).filter(Boolean))];
+    const found = new Map<string, string>();
+    for (let start = 0; start < addresses.length; start += 50) {
+      const batch = addresses.slice(start, start + 50);
+      const result = await call<{ user_list?: { email?: string; user_id?: string; status?: { is_resigned?: boolean; is_frozen?: boolean; is_exited?: boolean } }[] }>(
+        OPEN_API + '/contact/v3/users/batch_get_id?user_id_type=open_id',
+        {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + await this.tenantAccessToken(), 'content-type': 'application/json' },
+          body: JSON.stringify({ emails: batch, include_resigned: false }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      for (const user of result.user_list ?? []) {
+        const email = user.email?.trim().toLowerCase();
+        if (email && batch.includes(email) && user.user_id?.startsWith('ou_') &&
+            !user.status?.is_resigned && !user.status?.is_frozen && !user.status?.is_exited) found.set(email, user.user_id);
+      }
+    }
+    return found;
   }
 
-  async sendToChat(chatId: string, message: ImMessage): Promise<void> {
-    await this.send('chat_id', chatId, message);
+  async sendDirect(imUserId: string, message: ImMessage, idempotencyKey?: string): Promise<void> {
+    await this.send('open_id', imUserId, message, idempotencyKey);
   }
 
-  private async send(receiveIdType: 'open_id' | 'chat_id', receiveId: string, message: ImMessage) {
+  async sendToChat(chatId: string, message: ImMessage, idempotencyKey?: string): Promise<void> {
+    await this.send('chat_id', chatId, message, idempotencyKey);
+  }
+
+  private async chatRequest<T>(path: string, body?: object): Promise<T> {
+    return call<T>(OPEN_API + '/im/v1/chats' + path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        authorization: 'Bearer ' + await this.tenantAccessToken(),
+        'content-type': 'application/json; charset=utf-8',
+      },
+      signal: AbortSignal.timeout(15_000),
+      ...(body && { body: JSON.stringify(body) }),
+    });
+  }
+
+  async createChat(name: string, requestId: string): Promise<string> {
+    const params = new URLSearchParams({ user_id_type: 'open_id', uuid: requestId });
+    const chat = await this.chatRequest<{ chat_id: string }>('?' + params, {
+      name: Array.from(name).slice(0, 60).join(''), chat_type: 'private', chat_mode: 'group',
+    });
+    if (!/^oc_[a-zA-Z0-9_-]+$/.test(chat.chat_id)) throw new Error('飞书未返回有效群 ID');
+    return chat.chat_id;
+  }
+
+  async isInChat(chatId: string): Promise<boolean> {
+    const result = await this.chatRequest<{ is_in_chat: boolean }>('/' + encodeURIComponent(chatId) + '/members/is_in_chat');
+    return result.is_in_chat === true;
+  }
+
+  async isInternalPrivateChat(chatId: string): Promise<boolean> {
+    const chat = await this.chatRequest<{ external?: boolean; chat_type?: string; chat_mode?: string; tenant_key?: string }>(
+      '/' + encodeURIComponent(chatId),
+    );
+    return !!this.options.tenantKey && chat.tenant_key === this.options.tenantKey && chat.external === false &&
+      chat.chat_type === 'private' && (chat.chat_mode === 'group' || chat.chat_mode === 'topic');
+  }
+
+  async missingChatMembers(chatId: string, openIds: string[]): Promise<string[]> {
+    const missing = new Set(openIds);
+    const params = new URLSearchParams({ member_id_type: 'open_id', page_size: '100' });
+    const seen = new Set<string>();
+    while (missing.size) {
+      const page = await this.chatRequest<{ items?: { member_id: string }[]; has_more: boolean; page_token?: string }>(
+        '/' + encodeURIComponent(chatId) + '/members?' + params,
+      );
+      for (const item of page.items ?? []) missing.delete(item.member_id);
+      if (page.has_more === false) break;
+      if (!page.page_token || seen.has(page.page_token)) throw new Error('无法确认飞书群成员列表');
+      seen.add(page.page_token);
+      params.set('page_token', page.page_token);
+    }
+    return [...missing];
+  }
+
+  async inviteToChat(chatId: string, openIds: string[]): Promise<{ failed: string[]; pending: string[] }> {
+    const result = await this.chatRequest<{
+      invalid_id_list?: string[]; not_existed_id_list?: string[]; pending_approval_id_list?: string[];
+    }>('/' + encodeURIComponent(chatId) + '/members?member_id_type=open_id&succeed_type=1', { id_list: openIds });
+    return {
+      failed: [...(result.invalid_id_list ?? []), ...(result.not_existed_id_list ?? [])],
+      pending: result.pending_approval_id_list ?? [],
+    };
+  }
+
+  private async send(receiveIdType: 'open_id' | 'chat_id', receiveId: string, message: ImMessage, idempotencyKey?: string) {
     const content: { tag: string; text: string; href?: string }[][] = message.lines.map((line) => [
       { tag: 'text', text: line },
     ]);
     if (message.link) content.push([{ tag: 'a', text: message.link.text, href: message.link.url }]);
     await call(`${OPEN_API}/im/v1/messages?receive_id_type=${receiveIdType}`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: {
         'content-type': 'application/json; charset=utf-8',
         authorization: `Bearer ${await this.tenantAccessToken()}`,
       },
       body: JSON.stringify({
         receive_id: receiveId,
+        uuid: idempotencyKey,
         msg_type: 'post',
         content: JSON.stringify({ zh_cn: { title: message.title, content } }),
       }),
@@ -109,6 +202,7 @@ export class FeishuAdapter implements ImAdapter {
     }
     const res = await fetch(`${OPEN_API}/auth/v3/tenant_access_token/internal`, {
       method: 'POST',
+      signal: AbortSignal.timeout(15_000),
       headers: { 'content-type': 'application/json; charset=utf-8' },
       body: JSON.stringify({ app_id: this.options.appId, app_secret: this.options.appSecret }),
     });

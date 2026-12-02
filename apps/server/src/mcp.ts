@@ -13,7 +13,7 @@ const INSTRUCTIONS = `VSpace 是团队的需求与任务协作空间：Topic（�
 - 暂停、取消需求必须写原因；改预计上线日期请写原因。
 - 用户 ID 可以用 list_users 查，也可以直接写团队内唯一的名字。`;
 
-function buildServer(ctx: Ctx): McpServer {
+function buildServer(ctx: Ctx & { deps: Deps }): McpServer {
   const server = new McpServer({ name: 'vspace', version: '0.1.0' }, { instructions: INSTRUCTIONS });
   for (const t of tools) {
     server.registerTool(t.name, { description: t.description, inputSchema: t.input.shape }, async (args: unknown) => {
@@ -38,7 +38,7 @@ export function mcpRoutes(deps: Deps) {
         'WWW-Authenticate': `Bearer resource_metadata="${deps.config.publicUrl}/.well-known/oauth-protected-resource"`,
       });
     }
-    const server = buildServer({ db: deps.db, actor });
+    const server = buildServer({ db: deps.db, actor, deps });
     const transport = new WebStandardStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

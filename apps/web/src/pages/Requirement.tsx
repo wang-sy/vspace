@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { RequirementDetail, RequirementStatus } from '@vspace/core/contracts';
 import { useFinishRequirements } from '../components/FinishRequirement.tsx';
+import { FeishuChat } from '../components/FeishuChat.tsx';
 import { NODE_TYPE_LABELS, REQUIREMENT_SHIPPING, REQUIREMENT_STATUS_LABELS } from '@vspace/core/contracts';
 import { api } from '../lib/api.ts';
 import { useUpdate, type Patch } from '../lib/hooks.ts';
@@ -135,6 +136,7 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const side = (
     <div className="rounded-lg border border-line bg-white p-4 lg:border-0 lg:bg-transparent lg:p-0">
+      <SideBlock title="飞书群"><FeishuChat key={r.id} kind="requirements" id={r.id} name={r.title} chatId={r.chatId} /></SideBlock>
       <SideBlock>
         <Members type="requirement" value={r.members} onChange={(members) => update.mutateAsync({ members: memberPayload(members) })} />
       </SideBlock>

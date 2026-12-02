@@ -1,3 +1,4 @@
+import { queueNotification } from './notification-context.ts';
 import type { Comment as CommentRow } from '@prisma/client';
 import type { Comment, CommentVersion } from '../contracts/dto.ts';
 import type { NodeType } from '../contracts/enums.ts';
@@ -66,7 +67,7 @@ export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comm
         data: mentions.map((userId) => ({ commentId: comment.id, userId })),
       });
     }
-    await tx.outbox.create({ data: { commentId: comment.id, status: isImportActor(ctx.actor) || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
+    await queueNotification(tx, comment, isImportActor(ctx.actor) || process.env.NOTIFICATIONS_ENABLED === 'false');
     await touch(tx, node.type, node.id, now, ctx.actor);
     return comment.id;
   });

@@ -25,6 +25,19 @@ model User {
 
   sessions  Session[]
   apiTokens ApiToken[]
+  feishuIdentities FeishuIdentity[]
+}
+
+// open_id 只在签发它的应用内有效。历史业务记录继续引用原来的 User.id。
+model FeishuIdentity {
+  appId     String
+  openId    String
+  userId    String
+  tenantKey String
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([appId, openId])
+  @@unique([appId, userId])
 }
 
 model Session {
@@ -187,6 +200,7 @@ model Task {
   blockedAt      DateTime?
   assigneeId     String?
   reviewerId     String?
+  chatId         String?
   plannedStartDate String?
   dueDate        String?
   delayCount     Int       @default(0)
@@ -309,6 +323,41 @@ model Outbox {
   nextAttemptAt DateTime @default(now())
   lastError     String?
   createdAt     DateTime @default(now())
+  audience      String?
+  deliveries    NotificationDelivery[]
 
   @@index([status, nextAttemptAt])
+}
+
+// Each recipient has an independent receipt and a stable provider idempotency key.
+model NotificationDelivery {
+  id            String   @id @default(uuid())
+  outboxId      String
+  outbox        Outbox   @relation(fields: [outboxId], references: [id], onDelete: Cascade)
+  kind          String
+  recipient     String
+  message       String
+  status        String   @default("pending")
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  leaseToken    String?
+  firstSendAt   DateTime?
+  sendingAppId  String?
+  lastError     String?
+
+  @@unique([outboxId, kind, recipient])
+  @@index([status, nextAttemptAt])
+  @@index([outboxId, status])
+}
+
+// Preserve the Feishu idempotency key across server restarts until the chat is bound.
+model NodeChatCreation {
+  appId     String
+  nodeType  String
+  nodeId    String
+  requestId String   @unique
+  startedAt DateTime @default(now())
+  chatId    String?
+
+  @@id([nodeType, nodeId])
 }

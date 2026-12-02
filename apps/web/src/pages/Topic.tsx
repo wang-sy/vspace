@@ -7,6 +7,7 @@ import { api } from '../lib/api.ts';
 import { useAction, useTopics, useUpdate, useUsers } from '../lib/hooks.ts';
 import { Dialog } from '../components/Dialog.tsx';
 import { ActivityFeed } from '../components/feed.tsx';
+import { FeishuChat } from '../components/FeishuChat.tsx';
 import { Icon } from '../components/Icon.tsx';
 import { Popover, SelectControl } from '../components/Picker.tsx';
 import { UserPicker } from '../components/pickers.tsx';
@@ -67,6 +68,7 @@ function TopicView({ topic }: { topic: Topic }) {
         }
         actions={
           <>
+            <FeishuChat kind="topics" id={topic.id} name={topic.name} chatId={topic.chatId} />
             <Button variant="primary" icon="plus" onClick={() => quick('requirement', { topic: ref })}>
               新建需求
             </Button>
@@ -137,18 +139,16 @@ function EditTopicDialog({ topic, open, onClose }: { topic: Topic; open: boolean
   const users = useUsers();
   const [name, setName] = useState(topic.name);
   const [description, setDescription] = useState(topic.description);
-  const [chatId, setChatId] = useState(topic.chatId ?? '');
   const [ownerId, setOwnerId] = useState<string | null>(topic.owner?.id ?? null);
   useEffect(() => {
     if (open) {
       setName(topic.name);
       setDescription(topic.description);
-      setChatId(topic.chatId ?? '');
       setOwnerId(topic.owner?.id ?? null);
     }
   }, [open, topic]);
   const save = useAction(
-    () => api.patch(`/api/topics/${topic.id}`, { name: name.trim(), description, ownerId, chatId: chatId.trim() || null }),
+    () => api.patch(`/api/topics/${topic.id}`, { name: name.trim(), description, ownerId }),
     { success: '已保存' },
   );
   return (
@@ -179,9 +179,6 @@ function EditTopicDialog({ topic, open, onClose }: { topic: Topic; open: boolean
       <div className="mt-2">
         <Prop label="负责人">
           <UserPicker value={users.data?.find((u) => u.id === ownerId) ?? null} onChange={setOwnerId} />
-        </Prop>
-        <Prop label="飞书群">
-          <Input value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="群 ID（可选），通知会发到这个群" />
         </Prop>
       </div>
     </Dialog>

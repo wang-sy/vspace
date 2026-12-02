@@ -29,7 +29,7 @@ it('关闭通知时不启动轮询，也不消费待处理 Outbox', async () => 
   const before = await db.outbox.count({ where: { status: 'pending' } });
   const timer = vi.spyOn(globalThis, 'setTimeout');
   try {
-    const stop = startWorker({ db, im, publicUrl: config.publicUrl, enabled: false });
+    const stop = startWorker({ db, im, config: { ...config, notificationsEnabled: false } });
     expect(timer).not.toHaveBeenCalled();
     stop();
     expect(await db.outbox.count({ where: { status: 'pending' } })).toBe(before);
@@ -40,7 +40,7 @@ it('关闭通知时不启动轮询，也不消费待处理 Outbox', async () => 
 
 beforeAll(async () => {
   db = await createTestDb();
-  im = new NoopAdapter();
+  im = new (class extends NoopAdapter { override readonly name = 'test'; })();
   app = createApp({ db, config, im });
 });
 
@@ -350,20 +350,23 @@ describe('MCP with OAuth', () => {
 
 describe('notifications', () => {
   it('notifies reviewer, new assignee and mentioned users but never the actor', async () => {
+    const appId = 'cli_notify_test';
+    const notifyConfig = { ...config, feishu: { appId, appSecret: 'test', tenantKey: 'test' } };
     const userOf = async (name: string): Promise<core.Ctx> => {
       const u = await core.upsertUser(db, { imUserId: `ou_${name}`, name });
+      await db.feishuIdentity.create({ data: { appId, userId: u.id, openId: u.imUserId, tenantKey: 'test' } });
       return { db, actor: { userId: u.id, via: 'web', clientName: null } };
     };
     const lead = await userOf('lead');
     const dev = await userOf('dev');
     const qa = await userOf('qa');
-    await processOutbox({ db, im, publicUrl: config.publicUrl, enabled: true });
+    await processOutbox({ db, im, config: notifyConfig });
     im.sent.length = 0;
 
     const task = await core.createTask(lead, { title: '接入支付', assigneeId: dev.actor.userId, reviewerId: qa.actor.userId });
     await core.updateTask(dev, { id: task.id, status: 'to_review' });
     await core.addComment(dev, { node: { type: 'task', id: task.id }, body: '@lead 帮忙看下' });
-    await processOutbox({ db, im, publicUrl: config.publicUrl, enabled: true });
+    await processOutbox({ db, im, config: notifyConfig });
 
     const titles = im.sent.map((s) => `${s.to} ${s.message.title}`);
     expect(titles).toContain('user:ou_qa 任务「接入支付」等你验收');

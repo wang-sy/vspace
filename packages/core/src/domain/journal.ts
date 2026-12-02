@@ -1,3 +1,4 @@
+import { queueNotification } from './notification-context.ts';
 // 系统评论（变更记录）与最后活动时间。
 // 每个写命令都在同一个事务里：改对象 → 写系统评论 → 写 outbox → 刷新最后活动时间。
 import type { FieldChange, FieldValue, SystemEvent } from '../contracts/dto.ts';
@@ -65,7 +66,7 @@ export async function recordEvent(
       }
     }
   }
-  await tx.outbox.create({ data: { commentId: comment.id, status: isImportActor(by) || options.skipNotification || process.env.NOTIFICATIONS_ENABLED === 'false' ? 'skipped' : 'pending' } });
+  await queueNotification(tx, comment, isImportActor(by) || options.skipNotification === true || process.env.NOTIFICATIONS_ENABLED === 'false');
   return comment;
 }
 

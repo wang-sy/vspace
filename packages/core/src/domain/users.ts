@@ -13,7 +13,7 @@ export interface IdentityProfile {
 }
 
 /** 登录时按 IM 用户 ID 新建或更新用户，名字、头像、邮箱同步自 IM。 */
-export async function upsertUser(db: Db, profile: IdentityProfile) {
+export async function upsertUser(db: Pick<Db, 'user'>, profile: IdentityProfile) {
   const data = {
     name: profile.name,
     avatarUrl: profile.avatarUrl ?? null,

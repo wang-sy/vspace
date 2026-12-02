@@ -97,6 +97,8 @@ export async function verifyKntechMember(config: KntechConfig, token: string | u
   // Keep historical bindings. A new account uses the issuer's stable subject, independent of email and display name.
   return {
     imUserId: matched?.imUserId ?? config.accountPrefix + sha256(user.sub),
+    providerUserId: user.providerUserId,
+    email,
     name: user.name?.trim() || email || user.sub,
     expires,
   };

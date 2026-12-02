@@ -32,6 +32,7 @@ vspace tools                     # 列出全部工具
 | 改状态、负责人、排期、阻塞 | `update_requirement`、`update_task` |
 | 讨论 | `add_comment`、`list_comments`、`resolve_comment` |
 | 查成员 ID | `list_users` |
+| 为 Topic、需求或任务建群、绑定现有群、同步成员 | `manage_node_chat` |
 
 ## 规则
 
@@ -45,6 +46,8 @@ vspace tools                     # 列出全部工具
 8. 回复用户时用标题和人名，不要只给 ID。
 
 需求和任务可用 members 设置多人：user 为用户 ID 或唯一名称，duty 为 owner（负责人/执行人）、reviewer（任务验收人）或 member（关联人），role 为可选自由职能。更新 members 会整体替换；只调整一人时使用 change_member 的 add、remove 或 update，避免覆盖其他成员。
+
+建群传 `nodeType`、`id` 和 `action: "create"`。节点已有群时会复用并邀请缺少的相关成员。绑定现有企业私有群传 `action: "bind"` 及 `chatId`，解除时传 `chatId: null`。向用户说明未邀请人数 `uninvitedCount` 和待审批人数 `pendingCount`。
 
 ### 跨团队汇总与排期
 

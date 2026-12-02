@@ -2,19 +2,22 @@
 import * as core from '@vspace/core';
 import type { Ctx } from '@vspace/core';
 import { z } from 'zod';
+import type { Deps } from './http.ts';
+import { manageNodeChat, nodeChatToolInput, withVerifiedChat } from './im/node-chats.ts';
+type ToolCtx = Ctx & { deps: Deps };
 
 export interface Tool {
   name: string;
   description: string;
   input: z.AnyZodObject;
-  run(ctx: Ctx, input: unknown): Promise<unknown>;
+  run(ctx: ToolCtx, input: unknown): Promise<unknown>;
 }
 
 function tool<S extends z.AnyZodObject>(
   name: string,
   description: string,
   input: S,
-  run: (ctx: Ctx, input: z.infer<S>) => Promise<unknown>,
+  run: (ctx: ToolCtx, input: z.infer<S>) => Promise<unknown>,
 ): Tool {
   return { name, description, input, run: (ctx, raw) => run(ctx, input.parse(raw)) };
 }
@@ -22,6 +25,8 @@ function tool<S extends z.AnyZodObject>(
 const byId = (what: string) => z.object({ id: z.string().min(1).describe(`${what} ID`) });
 
 export const tools: Tool[] = [
+  tool('manage_node_chat', '为 Topic、需求或任务创建飞书群并邀请相关成员，已有群时同步成员；bind 绑定已有群或用 null 解除。', nodeChatToolInput,
+    (ctx, { nodeType, id, ...action }) => manageNodeChat(ctx.deps, ctx, { type: nodeType, id }, action)),
   // ---------- 看全局 ----------
   tool('board_summary', '默认以 Topic 进展为主撰写周报，按状态和 Topic 汇总需求和任务；includePersonSummary 为 true 时附带成员 ID 计数，并返回未结束的逾期及阻塞事项。支持聚合筛选。', core.aggregateInput, (ctx, input) => core.boardSummary(ctx, input)),
   tool('timeline', '返回与指定日期范围有交集的需求及其日期；includeTasks 为 true 时同时返回任务。from 和 to 为 YYYY-MM-DD。', core.aggregateInput, (ctx, input) => core.aggregate(ctx, input)),
@@ -92,14 +97,15 @@ export const tools: Tool[] = [
   ),
   tool('finish_requirements', '批量完成需求；openTasks 可选 done、cancel 或 keep，默认 keep 并提示保留的未完成任务。', core.finishRequirementsInput, (ctx, input) => core.finishRequirements(ctx, input)),
   tool('list_cleanup_candidates', '列出待收尾需求和命中原因，可按 Topic 筛选。', z.object({ topicId: z.string().optional() }), (ctx, input) => core.listCleanupCandidates(ctx, input)),
-  tool('create_requirement', '新建需求。Topic 拿不准可以不填，留在未归类。', core.createRequirementInput, (ctx, input) =>
-    core.createRequirement(ctx, input),
+  tool('create_requirement', '新建需求。Topic 拿不准可以不填，留在未归类。', core.createRequirementInput, async (ctx, input) =>
+    core.createRequirement(ctx, await withVerifiedChat(ctx.deps, input)),
   ),
   tool(
     'update_requirement',
     '更新需求：任何字段、状态、阻塞。完成时 openTasks 可为 done、cancel、keep；默认 keep，未完成任务会在结果中保留。暂停和取消必须写原因。',
     core.updateRequirementInput,
     async (ctx, input) => {
+      await withVerifiedChat(ctx.deps, input);
       const requirement = await core.updateRequirement(ctx, input.status === 'done' ? { ...input, openTasks: input.openTasks ?? 'keep' } : input);
       const open = requirement.tasks.filter((task) => !['done', 'cancelled'].includes(task.status)).length;
       return input.status === 'done' && open > 0
@@ -120,13 +126,13 @@ export const tools: Tool[] = [
     'create_task',
     '新建任务。可以挂在需求下、直接挂在 Topic 下，或都不挂。零碎事直接建任务，不必先建需求。',
     core.createTaskInput,
-    (ctx, input) => core.createTask(ctx, input),
+    async (ctx, input) => core.createTask(ctx, await withVerifiedChat(ctx.deps, input)),
   ),
   tool(
     'update_task',
     '更新任务：任何字段、状态、阻塞。任务提交验收（to_review）会通知验收人；需求状态会随任务自动推进。',
     core.updateTaskInput,
-    (ctx, input) => core.updateTask(ctx, input),
+    async (ctx, input) => core.updateTask(ctx, await withVerifiedChat(ctx.deps, input)),
   ),
 
   tool('change_member', '添加、移除或修改需求/任务成员。owner 为负责人或执行人，reviewer 为任务验收人，member 为关联人；role 是最多 20 字的自由职能名称。', core.changeMemberInput, async (ctx, input) => {

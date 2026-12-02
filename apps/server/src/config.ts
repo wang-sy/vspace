@@ -11,6 +11,7 @@ export interface Config {
   sessionSecret: string;
   /** 开发用的免密登录；生产环境必须关闭。 */
   devLogin: boolean;
+  dedicatedFeishuLogin: boolean;
   notificationsEnabled: boolean;
   historyImportTokenId: string | null;
   feishu: {
@@ -49,6 +50,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
           tenantKey: env.FEISHU_TENANT_KEY || '',
         }
       : null;
+  const dedicatedFeishuLogin = bool(env.VSPACE_FEISHU_LOGIN, false);
+  if (dedicatedFeishuLogin && !feishu?.tenantKey.trim()) {
+    throw new Error('VSPACE_FEISHU_LOGIN 需要设置 FEISHU_APP_ID、FEISHU_APP_SECRET 和 FEISHU_TENANT_KEY');
+  }
   return {
     kntech: loadKntechConfig(env, publicUrl),
     host: env.HOST || '127.0.0.1',
@@ -56,6 +61,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     publicUrl,
     sessionSecret: sessionSecret || 'vspace-dev-secret',
     devLogin,
+    dedicatedFeishuLogin,
     notificationsEnabled: bool(env.NOTIFICATIONS_ENABLED, true),
     historyImportTokenId: env.VSPACE_HISTORY_IMPORT_TOKEN_ID || null,
     feishu,

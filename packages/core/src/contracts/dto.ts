@@ -169,6 +169,7 @@ export interface TaskSummary extends Blocked {
 }
 
 export interface TaskDetail extends TaskSummary, Audit {
+  chatId: string | null;
   description: string;
   actualStartAt: string | null;
   actualDoneAt: string | null;

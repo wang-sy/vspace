@@ -101,6 +101,7 @@ export async function getTask(ctx: Ctx, id: string): Promise<TaskDetail> {
   ]);
   return {
     ...summary,
+    chatId: row.chatId,
     description: row.description,
     actualStartAt: isoOrNull(row.actualStartAt),
     actualDoneAt: isoOrNull(row.actualDoneAt),
@@ -134,6 +135,7 @@ export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<Task
     const task = await tx.task.create({
       data: {
         title: input.title,
+        chatId: input.chatId ?? null,
         description: input.description ?? '',
         requirementId: requirement?.id ?? null,
         topicId: topic?.id ?? null,
@@ -172,6 +174,10 @@ export async function updateTask(ctx: Ctx, input: UpdateTaskInput): Promise<Task
     const changes = new ChangeSet();
     const data: Prisma.TaskUncheckedUpdateInput = {};
 
+    if (input.chatId !== undefined) {
+      changes.add('chatId', current.chatId, input.chatId);
+      data.chatId = input.chatId;
+    }
     if (input.title !== undefined) {
       changes.add('title', current.title, input.title);
       data.title = input.title;
@@ -303,7 +309,7 @@ export async function cancelTask(tx: Tx, actor: Actor, task: Task, reason: strin
     kind: 'changed',
     changes: [{ field: 'status', from: task.status, to: 'cancelled' }],
     reason,
-  });
+  }, { skipNotification: true });
 }
 
 /**

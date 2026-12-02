@@ -5,6 +5,8 @@ export interface ImProfile {
   name: string;
   avatarUrl: string | null;
   email: string | null;
+  enterpriseEmail?: string | null;
+  unionId?: string | null;
   tenantKey: string | null;
 }
 
@@ -19,16 +21,22 @@ export interface ImAdapter {
   readonly name: string;
   /** 是否能用来登录（配置了应用凭证）。 */
   readonly canLogin: boolean;
-  authorizeUrl(redirectUri: string, state: string): string;
+  lookupOpenIdsByEmail?(emails: string[]): Promise<Map<string, string>>;
+  authorizeUrl(redirectUri: string, state: string, dedicated?: boolean): string;
   exchangeCode(code: string, redirectUri: string): Promise<ImProfile>;
   isTeamMember(profile: ImProfile): boolean;
-  sendDirect(imUserId: string, message: ImMessage): Promise<void>;
-  sendToChat(chatId: string, message: ImMessage): Promise<void>;
+  sendDirect(imUserId: string, message: ImMessage, idempotencyKey?: string): Promise<void>;
+  sendToChat(chatId: string, message: ImMessage, idempotencyKey?: string): Promise<void>;
+  createChat?(name: string, requestId: string): Promise<string>;
+  isInChat?(chatId: string): Promise<boolean>;
+  isInternalPrivateChat?(chatId: string): Promise<boolean>;
+  missingChatMembers?(chatId: string, openIds: string[]): Promise<string[]>;
+  inviteToChat?(chatId: string, openIds: string[]): Promise<{ failed: string[]; pending: string[] }>;
 }
 
-/** 未配置平台凭证时使用：不能登录，通知只写日志。 */
+/** 未配置飞书时使用。通知 worker 不会用该适配器消费真实队列。 */
 export class NoopAdapter implements ImAdapter {
-  readonly name = 'noop';
+  readonly name: string = 'noop';
   readonly canLogin = false;
   readonly sent: { to: string; message: ImMessage }[] = [];
 

@@ -269,7 +269,9 @@ export async function updateRequirement(
         if (input.openTasks && input.openTasks !== 'keep') for (const task of open) {
           const status = input.openTasks === 'done' ? 'done' : 'cancelled';
           await tx.task.update({ where: { id: task.id }, data: { status, actualDoneAt: status === 'done' ? now : null, ...modifiedBy(ctx.actor, now) } });
-          await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, { kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }] });
+          await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, {
+            kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }],
+          }, { skipNotification: true });
         }
       }
       if ((input.status === 'paused' || input.status === 'cancelled') && !input.reason?.trim()) {
@@ -354,7 +356,10 @@ export async function finishRequirements(ctx: Ctx, input: FinishRequirementsInpu
       if (input.openTasks !== 'keep') for (const task of tasks) {
         const status = input.openTasks === 'done' ? 'done' : 'cancelled';
         await tx.task.update({ where: { id: task.id }, data: { status, actualDoneAt: status === 'done' ? now : null, ...modifiedBy(ctx.actor, now) } });
-        await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, { kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }], ...(input.reason ? { reason: input.reason } : {}) });
+        await recordEvent(tx, ctx.actor, { type: 'task', id: task.id }, {
+          kind: 'changed', changes: [{ field: 'status', from: task.status, to: status }],
+          ...(input.reason ? { reason: input.reason } : {}),
+        }, { skipNotification: true });
       }
       if (row.status !== 'done') {
         await tx.requirement.update({ where: { id: row.id }, data: { ...statusSideEffects(row, 'done', now), ...modifiedBy(ctx.actor, now) } });

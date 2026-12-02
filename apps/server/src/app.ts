@@ -59,7 +59,7 @@ export function createApp(deps: Deps) {
     const tool = toolMap.get(c.req.param('name'));
     if (!tool) throw new HttpError(404, 'not_found', `没有这个工具：${c.req.param('name')}`);
     const input: unknown = await c.req.json().catch(() => ({}));
-    const result = await tool.run(ctxOf(c, deps.db), input);
+    const result = await tool.run({ ...ctxOf(c, deps.db), deps }, input);
     return c.json(c.req.query('labels') === 'false' ? result : withLabels(result));
   });
 

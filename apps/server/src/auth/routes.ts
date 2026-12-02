@@ -3,9 +3,10 @@ import { getMe, upsertUser } from '@vspace/core';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { HttpError, requireActor, type AppEnv, type Deps } from '../http.ts';
+import { HttpError, requireActor, type AppContext, type AppEnv, type Deps } from '../http.ts';
 import { randomToken, sha256, userCode } from './crypto.ts';
 import { verifyKntechMember } from './kntech.ts';
+import { signInWithFeishu, signInWithNativeFeishu } from './feishu-identity.ts';
 import { endSession, issueApiToken, startSession } from './session.ts';
 
 const STATE_COOKIE = 'vspace_oauth_state';
@@ -20,9 +21,10 @@ export function safeNext(next: string | undefined | null): string {
 export function authRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
 
-  const { kntech } = deps.config;
+  const dedicated = deps.config.dedicatedFeishuLogin;
+  const kntech = dedicated ? null : deps.config.kntech;
   const feishu = !kntech && deps.im.canLogin;
-  const devLogin = !kntech && deps.config.devLogin;
+  const devLogin = !kntech && !dedicated && deps.config.devLogin;
   app.get('/api/auth/options', (c) =>
     c.json({ feishu, devLogin, kntech: !!kntech }),
   );
@@ -44,9 +46,9 @@ export function authRoutes(deps: Deps) {
 
   // ---------- 飞书登录 ----------
 
-  app.get('/auth/feishu', (c) => {
+  function beginFeishu(c: AppContext, newAccount = false) {
     if (!feishu) return c.redirect('/login?error=feishu_unavailable');
-    const state = randomToken(16);
+    const state = (newAccount ? 'join.' : '') + randomToken(16);
     const next = safeNext(c.req.query('next'));
     setCookie(c, STATE_COOKIE, `${state}|${next}`, {
       httpOnly: true,
@@ -55,14 +57,23 @@ export function authRoutes(deps: Deps) {
       maxAge: 600,
       secure: deps.config.publicUrl.startsWith('https://'),
     });
-    return c.redirect(deps.im.authorizeUrl(`${deps.config.publicUrl}/auth/feishu/callback`, state));
+    return c.redirect(deps.im.authorizeUrl(`${deps.config.publicUrl}/auth/feishu/callback`, state, dedicated), newAccount ? 303 : 302);
+  }
+  app.get('/auth/feishu', c => beginFeishu(c));
+  app.post('/auth/feishu/join', c => {
+    if (!dedicated || c.req.header('origin') !== new URL(deps.config.publicUrl).origin) {
+      throw new HttpError(403, 'origin', '请从当前工作区确认加入。');
+    }
+    return beginFeishu(c, true);
   });
 
   app.get('/auth/feishu/callback', async (c) => {
     if (!feishu) return c.redirect('/login?error=feishu_unavailable');
     const saved = getCookie(c, STATE_COOKIE) ?? '';
     deleteCookie(c, STATE_COOKIE, { path: '/' });
-    const [state, next] = saved.split('|');
+    const separator = saved.indexOf('|');
+    const state = separator < 0 ? '' : saved.slice(0, separator);
+    const next = saved.slice(separator + 1);
     const code = c.req.query('code');
     if (!code || !state || c.req.query('state') !== state) {
       return c.redirect('/login?error=state');
@@ -70,12 +81,21 @@ export function authRoutes(deps: Deps) {
     try {
       const profile = await deps.im.exchangeCode(code, `${deps.config.publicUrl}/auth/feishu/callback`);
       if (!deps.im.isTeamMember(profile)) return c.redirect('/login?error=not_member');
-      const user = await upsertUser(deps.db, profile);
-      await startSession(c, deps, user.id);
+      const legacy = deps.config.kntech;
+      let userId: string;
+      if (dedicated && deps.config.feishu) {
+        userId = await signInWithFeishu(deps.db, deps.config.feishu, profile, legacy, legacy ? getCookie(c, legacy.cookie) : undefined,
+          deps.im.lookupOpenIdsByEmail?.bind(deps.im), state.startsWith('join.'));
+      } else if (deps.config.feishu) {
+        userId = await signInWithNativeFeishu(deps.db, deps.config.feishu.appId, profile);
+      } else {
+        userId = (await upsertUser(deps.db, profile)).id;
+      }
+      await startSession(c, deps, userId);
       return c.redirect(safeNext(next));
     } catch (error) {
-      console.error('飞书登录失败', error);
-      return c.redirect('/login?error=feishu');
+      if (error instanceof HttpError) return c.redirect('/login?' + new URLSearchParams({ error: error.code, next: safeNext(next) }));
+      return c.redirect('/login?error=feishu_failed');
     }
   });
 

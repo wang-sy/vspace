@@ -1,5 +1,6 @@
 // 网页使用的 REST 接口。每个路由只做参数解析，业务都在 @vspace/core。
 import * as core from '@vspace/core';
+import { chatActionInput, manageNodeChat, withVerifiedChat } from './im/node-chats.ts';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { ctxOf, HttpError, type AppContext, type AppEnv, type Deps } from './http.ts';
@@ -47,6 +48,13 @@ export function apiRoutes(deps: Deps) {
   const app = new Hono<AppEnv>();
   const ctx = (c: AppContext) => ctxOf(c, deps.db);
 
+  for (const [path, type] of [['topics', 'topic'], ['requirements', 'requirement'], ['tasks', 'task']] as const) {
+    app.post('/' + path + '/:id/chat', async (c) => {
+      const action = await body(c, chatActionInput);
+      return c.json(await manageNodeChat(deps, ctx(c), { type, id: c.req.param('id')! }, action));
+    });
+  }
+
   // ---------- 我 ----------
   app.get('/me', async (c) => c.json(await core.getMe(ctx(c))));
   app.patch('/me', async (c) => c.json(await core.updateSettings(ctx(c), await body(c, core.updateSettingsInput))));
@@ -61,14 +69,14 @@ export function apiRoutes(deps: Deps) {
   app.get('/topics', async (c) =>
     c.json(await core.listTopics(ctx(c), parseQuery(c, z.object({ includeArchived: z.boolean().optional() })))),
   );
-  app.post('/topics', async (c) => c.json(await core.createTopic(ctx(c), await body(c, core.createTopicInput)), 201));
+  app.post('/topics', async (c) => c.json(await core.createTopic(ctx(c), await withVerifiedChat(deps, await body(c, core.createTopicInput))), 201));
   app.post('/topics/merge', async (c) => c.json(await core.mergeTopics(ctx(c), await body(c, core.mergeTopicsInput))));
   app.get('/topics/:id/merge-preview', async (c) => {
     ctx(c);
     return c.json({ requirements: await deps.db.requirement.count({ where: { topicId: c.req.param('id') } }) });
   });
   app.get('/topics/:id', async (c) => c.json(await core.getTopic(ctx(c), c.req.param('id'))));
-  app.patch('/topics/:id', async (c) => c.json(await core.updateTopic(ctx(c), await bodyWithId(c, core.updateTopicInput))));
+  app.patch('/topics/:id', async (c) => c.json(await core.updateTopic(ctx(c), await withVerifiedChat(deps, await bodyWithId(c, core.updateTopicInput)))));
 
   // ---------- 概览、动态、搜索 ----------
   app.get('/overview', async (c) =>
@@ -95,18 +103,18 @@ export function apiRoutes(deps: Deps) {
   app.post('/requirements/:id/confirm-active', async (c) => c.json(await core.confirmRequirementActive(ctx(c), c.req.param('id'))));
   app.get('/cleanup-candidates', async (c) => c.json(await core.listCleanupCandidates(ctx(c), parseQuery(c, z.object({ topicId: z.string().optional() })))));
   app.post('/requirements', async (c) =>
-    c.json(await core.createRequirement(ctx(c), await body(c, core.createRequirementInput)), 201),
+    c.json(await core.createRequirement(ctx(c), await withVerifiedChat(deps, await body(c, core.createRequirementInput))), 201),
   );
   app.get('/requirements/:id', async (c) => c.json(await core.getRequirement(ctx(c), c.req.param('id'))));
   app.patch('/requirements/:id', async (c) =>
-    c.json(await core.updateRequirement(ctx(c), await bodyWithId(c, core.updateRequirementInput))),
+    c.json(await core.updateRequirement(ctx(c), await withVerifiedChat(deps, await bodyWithId(c, core.updateRequirementInput)))),
   );
 
   // ---------- 任务 ----------
   app.get('/tasks', async (c) => c.json(await core.listTasks(ctx(c), parseQuery(c, core.listTasksInput))));
-  app.post('/tasks', async (c) => c.json(await core.createTask(ctx(c), await body(c, core.createTaskInput)), 201));
+  app.post('/tasks', async (c) => c.json(await core.createTask(ctx(c), await withVerifiedChat(deps, await body(c, core.createTaskInput))), 201));
   app.get('/tasks/:id', async (c) => c.json(await core.getTask(ctx(c), c.req.param('id'))));
-  app.patch('/tasks/:id', async (c) => c.json(await core.updateTask(ctx(c), await bodyWithId(c, core.updateTaskInput))));
+  app.patch('/tasks/:id', async (c) => c.json(await core.updateTask(ctx(c), await withVerifiedChat(deps, await bodyWithId(c, core.updateTaskInput)))));
 
   app.post('/members/change', async (c) => {
     await core.changeMember(ctx(c), await body(c, core.changeMemberInput));

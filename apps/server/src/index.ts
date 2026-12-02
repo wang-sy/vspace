@@ -23,7 +23,7 @@ if (!config.webDist && existsSync(defaultDist)) config.webDist = defaultDist;
 const db = createDb();
 const im: ImAdapter = config.feishu ? new FeishuAdapter(config.feishu) : new NoopAdapter();
 const app = createApp({ db, config, im });
-const stopWorker = startWorker({ db, im, publicUrl: config.publicUrl, enabled: config.notificationsEnabled });
+const stopWorker = startWorker({ db, im, config });
 
 const server = serve({ fetch: app.fetch, hostname: config.host, port: config.port }, (info) => {
   console.log(`VSpace 已启动：${config.publicUrl}（端口 ${info.port}）`);

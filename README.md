@@ -40,7 +40,9 @@ pnpm typecheck && pnpm lint && pnpm test && pnpm build
 <PUBLIC_URL>/auth/feishu/callback
 ```
 
-本地即 `http://localhost:8787/auth/feishu/callback`。应用需要开启机器人能力以发送通知。未配置飞书时登录按钮不可用，通知自动关闭；通知失败不影响业务操作。
+在企业部署中，设置 `FEISHU_TENANT_KEY` 和 `VSPACE_FEISHU_LOGIN=true`，以 VSpace 自建应用登录并校验企业身份。首次登录会尝试关联原有账号，以保留事项归属。应用需要开通机器人、以应用身份发消息、建群、查看群信息、查看和添加群成员，以及登录所用的用户邮箱和邮箱查人权限。应用的可用范围应覆盖要登录和接收通知的成员。
+
+Topic、需求和任务的详情页都可以创建协作群或绑定已有的企业内部私有群。创建后可以同步新增成员。创建、完成、取消和归档会通知本层和直属上层的相关人及已绑定群。普通状态变化只发到当前群，验收、指派和阻塞按职责提醒。完整规则和重试行为见[分层通知](spec/05-notifications.md)。
 
 ## 部署
 

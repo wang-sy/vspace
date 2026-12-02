@@ -173,6 +173,7 @@ export const listRequirementsInput = z.object({
 // ---------- 任务 ----------
 
 const taskFields = {
+  chatId: z.string().trim().max(100).nullable().optional(),
   members: z.array(memberInput).max(100).optional().describe('成员整体替换；不能与旧成员字段同时使用'),
   description: markdown.optional(),
   requirementId: id.nullable().optional().describe('所属需求；填写后 Topic 跟随需求'),
