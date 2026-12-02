@@ -13,22 +13,25 @@ import { Icon } from '../components/Icon.tsx';
 import { Markdown } from '../components/Markdown.tsx';
 import { Button, StatusDot, Textarea } from '../components/ui.tsx';
 
-export function Breadcrumb({ items }: { items: { label: string; to?: string }[] }) {
+export function Breadcrumb({ items, action }: { items: { label: string; to?: string }[]; action: ReactNode }) {
   return (
-    <nav className="mb-3 flex min-w-0 flex-wrap items-center gap-1 text-[13px] text-ink-3">
-      {items.map((it, i) => (
-        <span key={i} className="flex min-w-0 items-center gap-1">
-          {i > 0 && <Icon name="chevronRight" size={12} />}
-          {it.to ? (
-            <Link to={it.to} className="truncate hover:text-ink">
-              {it.label}
-            </Link>
-          ) : (
-            <span className="truncate">{it.label}</span>
-          )}
-        </span>
-      ))}
-    </nav>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <nav className="flex min-w-0 flex-wrap items-center gap-1 text-[13px] text-ink-3">
+        {items.map((it, i) => (
+          <span key={i} className="flex min-w-0 items-center gap-1">
+            {i > 0 && <Icon name="chevronRight" size={12} />}
+            {it.to ? (
+              <Link to={it.to} className="truncate hover:text-ink">
+                {it.label}
+              </Link>
+            ) : (
+              <span className="truncate">{it.label}</span>
+            )}
+          </span>
+        ))}
+      </nav>
+      {action}
+    </div>
   );
 }
 

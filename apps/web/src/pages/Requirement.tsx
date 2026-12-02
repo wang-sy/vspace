@@ -1,3 +1,4 @@
+import { AgentHandoff } from '../components/AgentHandoff.tsx';
 import { Members, memberPayload } from '../components/Members.tsx';
 // 需求详情：完整页面。左侧描述、任务和讨论，右侧属性。
 import { useQuery } from '@tanstack/react-query';
@@ -94,7 +95,7 @@ function RequirementView({ r }: { r: RequirementDetail }) {
 
   const header = (
     <>
-      <Breadcrumb items={crumbs} />
+      <Breadcrumb items={crumbs} action={<AgentHandoff type="requirement" id={r.id} title={r.title} />} />
       <EditableTitle value={r.title} onSave={(title) => save({ title })} />
       {!['done', 'cancelled'].includes(r.status) && <Button size="sm" onClick={() => finishControl.finish([r.id], openTasks)}>完成</Button>}
       {r.status === 'done' && <Button size="sm" onClick={() => save({ status: 'in_progress' })}>重新打开</Button>}

@@ -83,6 +83,15 @@ it('serves the same chat binding over REST, the CLI endpoint and MCP', async () 
   const resource = '/api/requirements/' + requirement.id + '/chat';
   const node = { nodeType: 'requirement', id: requirement.id };
   expect((await post(resource, { action: 'create' }, false)).status).toBe(401);
+  for (const chatId of [
+    'https://example.org/client/chat/open?openChatId=oc_existing',
+    'https://applink.feishu.cn/client/chat/open?openChatId=oc_existing&openChatId=oc_another',
+    'https://applink.feishu.cn/share/chat?token=test',
+  ]) {
+    expect((await post(resource, { action: 'bind', chatId })).status).toBe(400);
+  }
+  const existingLink = 'https://applink.feishu.cn/client/chat/open?openChatId=oc_existing';
+  expect(await (await post(resource, { action: 'bind', chatId: existingLink })).json()).toMatchObject({ chatId: 'oc_existing' });
   expect(await (await post(resource, { action: 'bind', chatId: 'oc_existing' })).json()).toMatchObject({ chatId: 'oc_existing' });
   expect(await (await post('/api/tools/manage_node_chat', { ...node, action: 'create' })).json()).toMatchObject({ chatId: 'oc_existing', created: false });
   const reply = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {

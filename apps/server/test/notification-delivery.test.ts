@@ -104,22 +104,92 @@ it('Noop 保留积压，多 worker 竞争只投递一次，过期租约可恢复
   expect(await db.notificationDelivery.findFirst()).toMatchObject({ status: 'uncertain', lastError: expect.stringContaining('应用已切换') });
 });
 
-it('飞书请求将个人和群投递记录 ID 发为 uuid', async () => {
-  const bodies: { receive_id: string; uuid: string }[] = [];
+it('私聊和群通知使用飞书原生按钮，保留相同正文、明确的跳转目标和各自的投递 UUID', async () => {
+  const requests: { to: string; receive_id: string; uuid: string; msg_type: string; content: string }[] = [];
   vi.stubGlobal('fetch', vi.fn(async (url: string, init: RequestInit) => {
     if (url.endsWith('/tenant_access_token/internal')) {
       return Response.json({ code: 0, tenant_access_token: 'fake', expire: 7200 });
     }
-    bodies.push(JSON.parse(String(init.body)));
+    requests.push({ to: new URL(url).searchParams.get('receive_id_type'), ...JSON.parse(String(init.body)) });
     return Response.json({ code: 0, data: {} });
   }));
   const im = new FeishuAdapter(config.feishu!);
-  const message = { title: '通知', lines: ['变更'], link: null };
+  const link = { text: '打开需求', url: 'https://vspace.example/requirements/r1' };
+  const agentLink = { text: '复制给 Agent', url: link.url + '?handoff=agent' };
+  const agentPrompt = '请用 VSpace MCP 或 CLI 读取这个需求及关联任务，概括进展和下一步。' + link.url;
+  const message = { title: '需求已完成', lines: ['正文里有 [说明](https://example.org) 和 <at id=all>', '第二行'], link, agentLink, agentPrompt };
   await im.sendDirect('ou_target', message, 'direct-key');
   await im.sendToChat('oc_target', message, 'group-key');
-  expect(bodies.map(b => [b.receive_id, b.uuid])).toEqual([['ou_target', 'direct-key'], ['oc_target', 'group-key']]);
+  await im.sendToChat('oc_target', { title: '旧队列', lines: [], link }, 'old-key');
+  await im.sendDirect('ou_target', { ...message, link: null, agentLink: undefined }, 'plain-key');
+
+  expect(requests.map(r => [r.to, r.receive_id, r.uuid, r.msg_type])).toEqual([
+    ['open_id', 'ou_target', 'direct-key', 'interactive'],
+    ['chat_id', 'oc_target', 'group-key', 'interactive'],
+    ['chat_id', 'oc_target', 'old-key', 'interactive'],
+    ['open_id', 'ou_target', 'plain-key', 'post'],
+  ]);
+  const primary = { tag: 'button', type: 'primary', text: { tag: 'plain_text', content: link.text }, url: link.url };
+  const secondary = { tag: 'button', type: 'default', text: { tag: 'plain_text', content: agentLink.text }, url: agentLink.url };
+  const card = {
+    header: { title: { tag: 'plain_text', content: message.title } },
+    elements: [
+      ...message.lines.map(content => ({ tag: 'div', text: { tag: 'plain_text', content } })),
+      { tag: 'div', text: { tag: 'plain_text', content: agentPrompt } },
+      { tag: 'action', layout: 'flow', actions: [primary, secondary] },
+    ],
+  };
+  expect(JSON.parse(requests[0]!.content)).toEqual(card);
+  expect(JSON.parse(requests[1]!.content)).toEqual(card);
+  expect(JSON.parse(requests[2]!.content).elements).toEqual([{ tag: 'action', layout: 'flow', actions: [primary] }]);
+  expect(JSON.parse(requests[3]!.content)).toEqual({ zh_cn: {
+    title: message.title, content: message.lines.map(text => [{ tag: 'text', text }]),
+  } });
 });
 
+it('只为飞书实际返回 message_id 的成功发送记录投递 UUID 和消息 ID', async () => {
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const uuid = '241f78b1-f14b-44cc-ac2b-6bc79590ef95';
+  const message = { title: '内部事项', lines: ['私密正文'], link: null };
+  try {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 0, tenant_access_token: 'fake', expire: 7200 }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: { message_id: 'om_receipt' } }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: {} }))
+      .mockResolvedValueOnce(Response.json({ code: 100, msg: '发送失败' })));
+    const im = new FeishuAdapter(config.feishu!);
+    await im.sendToChat('oc_target', message, uuid);
+    await im.sendDirect('ou_target', message, 'another-receipt');
+    await expect(im.sendToChat('oc_target', message, 'failed-receipt')).rejects.toThrow('发送失败');
+    expect(log.mock.calls).toEqual([[JSON.stringify({ deliveryId: uuid, messageId: 'om_receipt' })]]);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+it('旧待发群通知沿用原 UUID 并补上受权限保护的交接入口', async () => {
+  const writer = await createTestUser(db, '旧通知迁移');
+  const req = await createRequirement(writer, { title: '待发的需求', chatId: 'oc_older_card' });
+  const im = new TestTransport();
+  im.failOnce.add('oc_older_card');
+  const send = vi.spyOn(im, 'sendToChat');
+  const deps = { db, config, im };
+  await processOutbox(deps);
+  const receipt = await db.notificationDelivery.findFirstOrThrow({ where: { recipient: 'oc_older_card' } });
+  const original = JSON.parse(receipt.message) as ImMessage;
+  delete original.agentLink;
+  delete original.agentPrompt;
+  await db.notificationDelivery.update({ where: { id: receipt.id }, data: {
+    message: JSON.stringify(original), nextAttemptAt: new Date(0),
+  } });
+  await processOutbox(deps);
+  const detail = config.publicUrl + '/requirements/' + req.id;
+  expect(send).toHaveBeenLastCalledWith('oc_older_card', expect.objectContaining({
+    link: { text: '打开需求', url: detail },
+    agentLink: { text: '复制给 Agent', url: detail + '?handoff=agent' },
+    agentPrompt: expect.stringContaining(req.id),
+  }), receipt.id);
+});
 
 it('首轮计划前换群和增添成员时，创建事件的消息不会进入新群或新成员私聊', async () => {
   const writer = await createTestUser(db, '早期发起人');
@@ -137,7 +207,14 @@ it('首轮计划前换群和增添成员时，创建事件的消息不会进入�
   const original = await db.notificationDelivery.findMany({ where: { outbox: { commentId: created.id } } });
   expect(original.map(r => [r.recipient, r.status])).toEqual([['oc_before', 'skipped']]);
   expect(await db.notificationDelivery.count({ where: { outbox: { commentId: legacyEvent.id } } })).toBe(0);
-  expect(im.calls.map(c => c.to)).toEqual(['ou_joined_later']); // 被直接新指派的单独事件
+  expect(im.calls.map(c => c.to).sort()).toEqual(['oc_after', 'oc_transferred', 'ou_joined_later']);
+  for (const chat of ['oc_after', 'oc_transferred']) {
+    const welcome = await db.notificationDelivery.findFirstOrThrow({ where: { recipient: chat } });
+    const payload = JSON.parse(welcome.message) as ImMessage;
+    expect(payload.title).toContain('已关联本群');
+    expect(payload.agentLink?.url).toBe(payload.link?.url + '?handoff=agent');
+    expect(payload.lines.join('')).not.toContain('oc_before');
+  }
 });
 
 it('独立投递重试前复核解绑、成员退出、通知开关和评论撤回', async () => {

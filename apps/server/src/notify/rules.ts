@@ -1,6 +1,6 @@
 // 通知规则：只订阅一种事件——新评论（含系统评论）。规则见 spec/05-notifications.md。
 import {
-  describeEvent,
+  buildAgentHandoffPrompt, describeEvent,
   NODE_TYPE_LABELS,
   isRestrictedClient, loadNotificationContext, parseEvent, type NotificationContext,
   type Db,
@@ -62,7 +62,9 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
   const actor = actorId ? await db.user.findUnique({ where: { id: actorId } }) : null;
   const who = actor?.name ?? '系统';
   const where = `${NODE_TYPE_LABELS[type]}「${node.title}」`;
-  const link = { text: `打开${NODE_TYPE_LABELS[type]}`, url: `${publicUrl}/${NODE_PATHS[type]}/${comment.nodeId}` };
+  const link = { text: `打开${NODE_TYPE_LABELS[type]}`, url: `${publicUrl}/${NODE_PATHS[type]}/${encodeURIComponent(comment.nodeId)}` };
+  const agentLink = { text: '复制给 Agent', url: link.url + '?handoff=agent' };
+  const agentPrompt = buildAgentHandoffPrompt(type, comment.nodeId, node.title, link.url);
   const summary =
     comment.kind === 'system' && event
       ? describeEvent(event, type) + (comment.body ? `\n${comment.body}` : '')
@@ -140,17 +142,22 @@ export async function planDelivery(db: Db, comment: CommentRow, publicUrl: strin
     }
   }
 
+  const linkedHere = !!node.chatId && event?.kind === 'changed' &&
+    event.changes.some(change => change.field === 'chatId' && change.to === node.chatId && change.from !== change.to);
   const chatIds = new Set<string>();
+  if (linkedHere && node.chatId) chatIds.add(node.chatId);
   if (keyChange || (event?.kind === 'changed' && event.changes.some((change) => change.field === 'status'))) {
     if (node.chatId) chatIds.add(node.chatId);
     if (keyChange && parent?.chatId) chatIds.add(parent.chatId);
   }
-  const groupMessage = { title: `${where}${keyChange ?? '状态更新'}`, lines: [`${who}：${lines[0]}`], link };
+  const groupMessage = linkedHere && !keyChange
+    ? { title: `${where}已关联本群`, lines: [`此群将接收这项${NODE_TYPE_LABELS[type]}的进展通知。`], link, agentLink, agentPrompt }
+    : { title: `${where}${keyChange ?? '状态更新'}`, lines: [`${who}：${lines[0]}`], link, agentLink, agentPrompt };
   const recipients = reasons.size
     ? await db.user.findMany({ where: { id: { in: [...reasons.keys()] }, notifyEnabled: true }, select: { id: true } })
     : [];
   return {
-    direct: recipients.map((u) => ({ userId: u.id, message: { title: reasons.get(u.id)!, lines, link } })),
+    direct: recipients.map((u) => ({ userId: u.id, message: { title: reasons.get(u.id)!, lines, link, agentLink, agentPrompt } })),
     chats: [...chatIds].map((chatId) => ({ chatId, message: groupMessage })),
   };
 }

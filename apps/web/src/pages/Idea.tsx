@@ -1,4 +1,5 @@
 // 想法详情：讨论、结论、转需求。
+import { AgentHandoff } from '../components/AgentHandoff.tsx';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -39,7 +40,7 @@ function IdeaView({ idea }: { idea: IdeaDetail }) {
 
   const header = (
     <>
-      <Breadcrumb items={[{ label: '想法池', to: '/ideas' }, { label: '想法' }]} />
+      <Breadcrumb items={[{ label: '想法池', to: '/ideas' }, { label: '想法' }]} action={<AgentHandoff type="idea" id={idea.id} title={idea.title} />} />
       <EditableTitle value={idea.title} onSave={(title) => save({ title })} />
       <div className="mt-1 mb-5 text-[13px] text-ink-3">
         {idea.proposer?.name ?? '系统'} 提出于 <span title={fullTime(idea.createdAt)}>{relativeTime(idea.createdAt)}</span>

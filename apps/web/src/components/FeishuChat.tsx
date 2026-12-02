@@ -39,7 +39,7 @@ export function FeishuChat({ kind, id, chatId, name }: {
   };
   const createLabel = chatId ? '同步成员' : '创建群聊';
   const actionLabel = action === 'create' ? createLabel : action === 'unbind' ? '解除绑定' : chatId ? '更换绑定' : '绑定已有群';
-  const valid = action !== 'bind' || (/^oc_[a-zA-Z0-9_-]+$/.test(draft.trim()) && draft.trim() !== chatId);
+  const valid = action !== 'bind' || (draft.trim().length > 0 && draft.trim() !== chatId);
   return (
     <div className="flex flex-wrap items-center gap-2">
       {chatId && <a
@@ -62,8 +62,8 @@ export function FeishuChat({ kind, id, chatId, name }: {
             ? `将「${name}」的相关成员加入当前飞书群。`
             : `VSpace 将为「${name}」创建飞书群，邀请相关成员，并把群绑定到这里。`}</p>}
           {action === 'bind' && <label className="block text-sm text-ink-2">
-            请输入 VSpace 机器人已加入的企业内部私有群 ID
-            <Input className="mt-2" value={draft} disabled={save.isPending} onChange={e => setDraft(e.target.value)} placeholder="oc_…" />
+            先将 VSpace 机器人加入企业内部私有群，再粘贴群 ID 或打开群聊的链接。
+            <Input className="mt-2" value={draft} disabled={save.isPending} onChange={e => setDraft(e.target.value)} maxLength={2048} placeholder="oc_… 或含 openChatId 的飞书链接" />
           </label>}
           {action === 'unbind' && <p className="text-sm text-ink-2">解除「{name}」与当前飞书群的绑定？群成员仍可在飞书中继续讨论。</p>}
           {save.isError && <p role="alert" className="text-sm text-danger">{errorMessage(save.error)}</p>}

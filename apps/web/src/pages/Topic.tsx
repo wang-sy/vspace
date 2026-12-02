@@ -1,4 +1,5 @@
 // Topic 页：概览 / 需求 / 任务 / 动态。
+import { AgentHandoff } from '../components/AgentHandoff.tsx';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -68,6 +69,7 @@ function TopicView({ topic }: { topic: Topic }) {
         }
         actions={
           <>
+            <AgentHandoff type="topic" id={topic.id} title={topic.name} />
             <FeishuChat kind="topics" id={topic.id} name={topic.name} chatId={topic.chatId} />
             <Button variant="primary" icon="plus" onClick={() => quick('requirement', { topic: ref })}>
               新建需求

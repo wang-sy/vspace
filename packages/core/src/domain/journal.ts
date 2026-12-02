@@ -40,6 +40,9 @@ export async function recordEvent(
   options: RecordOptions = {},
 ) {
   const now = new Date();
+  if (event.kind === 'changed' && event.changes.some(change => change.field === 'chatId')) {
+    await tx.nodeChatInvitation.deleteMany({ where: { nodeType: node.type, nodeId: node.id } });
+  }
   const actor = options.automatic ? null : by;
   const comment = await tx.comment.create({
     data: {

@@ -1,3 +1,4 @@
+import { AgentHandoff } from '../components/AgentHandoff.tsx';
 import { Members, memberPayload } from '../components/Members.tsx';
 // 任务详情：完整页面。
 import { useQuery } from '@tanstack/react-query';
@@ -65,7 +66,7 @@ function TaskView({ t }: { t: TaskDetail }) {
 
   const header = (
     <>
-      <Breadcrumb items={crumbs} />
+      <Breadcrumb items={crumbs} action={<AgentHandoff type="task" id={t.id} title={t.title} />} />
       <EditableTitle value={t.title} onSave={(title) => save({ title })} />
       <div className="mt-1 mb-5 text-[13px] text-ink-3">
         {t.createdBy?.name ?? '系统'} 创建于 <span title={fullTime(t.createdAt)}>{relativeTime(t.createdAt)}</span>

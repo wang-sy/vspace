@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { loadNotificationContext, parseEvent, type Db, type NodeType, type NotificationContext } from '@vspace/core';
 import type { Deps } from '../http.ts';
 import type { ImMessage } from '../im/adapter.ts';
+import { retryNodeInvitations } from '../im/node-chat-invitations.ts';
 import { resolveFeishuRecipients } from '../im/recipients.ts';
 import { planDelivery, type CommentRow } from './rules.ts';
 
@@ -77,15 +78,16 @@ async function planEvents(deps: Deps) {
   return rows.length;
 }
 
-async function stillEligible(deps: Deps, target: Receipt) {
+async function eligibleMessage(deps: Deps, target: Receipt): Promise<ImMessage | undefined> {
   const comment = await deps.db.comment.findUnique({ where: { id: target.outbox.commentId } });
-  if (!comment || comment.retracted) return false;
+  if (!comment || comment.retracted) return;
   const plan = await planDelivery(deps.db, comment, deps.config.publicUrl);
-  if (target.kind === 'chat') return plan.chats.some(c => c.chatId === target.recipient);
+  if (target.kind === 'chat') return plan.chats.find(c => c.chatId === target.recipient)?.message;
   const direct = plan.direct.find(d => d.userId === target.recipient);
-  if (!direct) return false;
+  if (!direct) return;
   // A persisted UUID is tied to the original message. Do not resend the superseded body of an edited comment.
-  return !comment.editedAt || JSON.stringify(direct.message.lines) === JSON.stringify((JSON.parse(target.message) as ImMessage).lines);
+  if (comment.editedAt && JSON.stringify(direct.message.lines) !== JSON.stringify((JSON.parse(target.message) as ImMessage).lines)) return;
+  return direct.message;
 }
 
 async function deliver(deps: Deps, target: Receipt, address: string) {
@@ -98,7 +100,8 @@ async function deliver(deps: Deps, target: Receipt, address: string) {
     data: { leaseToken, nextAttemptAt: new Date(now.getTime() + LEASE_MS) },
   });
   if (!claimed.count) return;
-  if (!await stillEligible(deps, target)) {
+  const current = await eligibleMessage(deps, target);
+  if (!current) {
     await receipts.updateMany({ where: owned, data: { status: 'skipped', leaseToken: null, lastError: null } });
     return;
   }
@@ -125,6 +128,12 @@ async function deliver(deps: Deps, target: Receipt, address: string) {
       }
     }
     const message = JSON.parse(target.message) as ImMessage;
+    // Older receipts contain a single detail link. Resolve both actions from the authorized node.
+    if (message.link) {
+      message.link = current.link;
+      message.agentLink = current.agentLink;
+      message.agentPrompt ??= current.agentPrompt;
+    }
     const sending = await receipts.updateMany({ where: owned, data: {
       firstSendAt: target.firstSendAt ?? new Date(), sendingAppId: appId, nextAttemptAt: new Date(Date.now() + LEASE_MS),
     } });
@@ -168,7 +177,7 @@ export async function processOutbox(deps: Deps): Promise<number> {
       if (address) {
         await deliver(deps, target, address);
       } else {
-        const waiting = enabled.has(target.recipient) && await stillEligible(deps, target);
+        const waiting = enabled.has(target.recipient) && await eligibleMessage(deps, target);
         await db.notificationDelivery.updateMany({
           where: { id: target.id, ...due },
           data: waiting
@@ -193,7 +202,7 @@ export async function processOutbox(deps: Deps): Promise<number> {
 /** 启动后台轮询；返回停止函数。 */
 export function startWorker(options: Deps, intervalMs = 2000): () => void {
   // 关闭通知时不消费现有队列，重新启用后仍可按正常规则处理。
-  if (!options.config.notificationsEnabled || options.im.name === 'noop') return () => {};
+  if (options.im.name === 'noop') return () => {};
   let stopped = false;
   let timer: NodeJS.Timeout | undefined;
   const tick = async () => {
@@ -201,6 +210,11 @@ export function startWorker(options: Deps, intervalMs = 2000): () => void {
       await processOutbox(options);
     } catch (error) {
       console.error('通知 worker 出错', error);
+    }
+    try {
+      await retryNodeInvitations(options);
+    } catch (error) {
+      console.error('群成员补邀出错', error);
     }
     if (!stopped) timer = setTimeout(tick, intervalMs);
   };

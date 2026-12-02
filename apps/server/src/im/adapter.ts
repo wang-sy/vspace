@@ -15,7 +15,12 @@ export interface ImMessage {
   /** 正文若干行纯文本。 */
   lines: string[];
   link: { text: string; url: string } | null;
+  agentLink?: { text: string; url: string };
+  agentPrompt?: string;
 }
+
+/** Provider returned a definite rejection; no membership change was accepted. */
+export class ImRequestRejected extends Error {}
 
 export interface ImAdapter {
   readonly name: string;
@@ -30,6 +35,7 @@ export interface ImAdapter {
   createChat?(name: string, requestId: string): Promise<string>;
   isInChat?(chatId: string): Promise<boolean>;
   isInternalPrivateChat?(chatId: string): Promise<boolean>;
+  inspectChat?(chatId: string): Promise<{ internalPrivate: boolean; approvalRequired?: boolean }>;
   missingChatMembers?(chatId: string, openIds: string[]): Promise<string[]>;
   inviteToChat?(chatId: string, openIds: string[]): Promise<{ failed: string[]; pending: string[] }>;
 }

@@ -381,3 +381,21 @@ model NodeChatCreation {
 
   @@id([nodeType, nodeId])
 }
+
+// Only explicit node-chat create/sync requests enqueue people. Ongoing approvals survive restarts.
+model NodeChatInvitation {
+  id            String   @id @default(cuid())
+  appId         String
+  tenantKey     String
+  nodeType      String
+  nodeId        String
+  chatId        String
+  userId        String
+  status        String   @default("waiting")
+  nextAttemptAt DateTime @default(now())
+  leaseToken    String?
+
+  @@unique([appId, tenantKey, nodeType, nodeId, chatId, userId], map: "NodeChatInvitation_target")
+  @@index([appId, tenantKey, nextAttemptAt], map: "NodeChatInvitation_due")
+  @@index([nodeType, nodeId])
+}

@@ -1,5 +1,5 @@
 // 飞书实现：网页登录（OAuth 授权码）与机器人消息。
-import type { ImAdapter, ImMessage, ImProfile } from './adapter.ts';
+import { ImRequestRejected, type ImAdapter, type ImMessage, type ImProfile } from './adapter.ts';
 
 const OPEN_API = 'https://open.feishu.cn/open-apis';
 const ACCOUNTS = 'https://accounts.feishu.cn/open-apis';
@@ -21,9 +21,36 @@ async function call<T>(url: string, init: RequestInit): Promise<T> {
   const body = (await res.json().catch(() => null)) as (FeishuEnvelope<T> & Record<string, unknown>) | null;
   if (!res.ok || !body || (typeof body.code === 'number' && body.code !== 0)) {
     const message = body?.msg ?? body?.error_description ?? res.statusText;
-    throw new Error(`飞书接口出错（${res.status}）：${String(message)}`);
+    const detail = `飞书接口出错（${res.status}）：${String(message)}`;
+    if (res.status < 500 && typeof body?.code === 'number' && body.code !== 0) throw new ImRequestRejected(detail);
+    throw new Error(detail);
   }
   return (body.data ?? body) as T;
+}
+
+function notificationContent(message: ImMessage) {
+  if (!message.link) {
+    const content = message.lines.map(text => [{ tag: 'text', text }]);
+    return { msg_type: 'post', content: JSON.stringify({ zh_cn: { title: message.title, content } }) };
+  }
+
+  const lines = message.agentLink && message.agentPrompt ? [...message.lines, message.agentPrompt] : message.lines;
+  const links = message.agentLink ? [message.link, message.agentLink] : [message.link];
+  const actions = links.map((link, index) => ({
+    tag: 'button',
+    type: index === 0 ? 'primary' : 'default',
+    text: { tag: 'plain_text', content: link.text },
+    url: link.url,
+  }));
+  // Feishu's 1.0 action row renders the same URL buttons on desktop and mobile.
+  const card = {
+    header: { title: { tag: 'plain_text', content: message.title } },
+    elements: [
+      ...lines.map(content => ({ tag: 'div', text: { tag: 'plain_text', content } })),
+      { tag: 'action', layout: 'flow', actions },
+    ],
+  };
+  return { msg_type: 'interactive', content: JSON.stringify(card) };
 }
 
 export class FeishuAdapter implements ImAdapter {
@@ -141,11 +168,18 @@ export class FeishuAdapter implements ImAdapter {
   }
 
   async isInternalPrivateChat(chatId: string): Promise<boolean> {
-    const chat = await this.chatRequest<{ external?: boolean; chat_type?: string; chat_mode?: string; tenant_key?: string }>(
-      '/' + encodeURIComponent(chatId),
-    );
-    return !!this.options.tenantKey && chat.tenant_key === this.options.tenantKey && chat.external === false &&
+    return (await this.inspectChat(chatId)).internalPrivate;
+  }
+
+  async inspectChat(chatId: string) {
+    const chat = await this.chatRequest<{
+      external?: boolean; chat_type?: string; chat_mode?: string; tenant_key?: string; membership_approval?: string;
+    }>('/' + encodeURIComponent(chatId));
+    const internalPrivate = !!this.options.tenantKey && chat.tenant_key === this.options.tenantKey && chat.external === false &&
       chat.chat_type === 'private' && (chat.chat_mode === 'group' || chat.chat_mode === 'topic');
+    const approvalRequired = chat.membership_approval === 'approval_required' ? true :
+      chat.membership_approval === 'no_approval_required' ? false : undefined;
+    return { internalPrivate, approvalRequired };
   }
 
   async missingChatMembers(chatId: string, openIds: string[]): Promise<string[]> {
@@ -176,11 +210,7 @@ export class FeishuAdapter implements ImAdapter {
   }
 
   private async send(receiveIdType: 'open_id' | 'chat_id', receiveId: string, message: ImMessage, idempotencyKey?: string) {
-    const content: { tag: string; text: string; href?: string }[][] = message.lines.map((line) => [
-      { tag: 'text', text: line },
-    ]);
-    if (message.link) content.push([{ tag: 'a', text: message.link.text, href: message.link.url }]);
-    await call(`${OPEN_API}/im/v1/messages?receive_id_type=${receiveIdType}`, {
+    const receipt = await call<{ message_id?: string }>(`${OPEN_API}/im/v1/messages?receive_id_type=${receiveIdType}`, {
       method: 'POST',
       signal: AbortSignal.timeout(15_000),
       headers: {
@@ -190,10 +220,12 @@ export class FeishuAdapter implements ImAdapter {
       body: JSON.stringify({
         receive_id: receiveId,
         uuid: idempotencyKey,
-        msg_type: 'post',
-        content: JSON.stringify({ zh_cn: { title: message.title, content } }),
+        ...notificationContent(message),
       }),
     });
+    if (idempotencyKey && receipt.message_id) {
+      console.info(JSON.stringify({ deliveryId: idempotencyKey, messageId: receipt.message_id }));
+    }
   }
 
   private async tenantAccessToken(): Promise<string> {
