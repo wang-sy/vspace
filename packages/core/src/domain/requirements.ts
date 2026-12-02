@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import type { Prisma, Requirement } from '@prisma/client';
 import type { RequirementDetail, RequirementSummary } from '../contracts/dto.ts';
 import {
@@ -57,6 +58,7 @@ export async function listRequirements(
 
   if (input.blocked !== undefined) where.blocked = input.blocked;
   if (input.query) where.title = { contains: input.query };
+  if (input.dueBefore && input.dueAfter && input.dueAfter > input.dueBefore) throw invalid('截止日期筛选的起点不能晚于终点');
   if (input.dueBefore || input.dueAfter) {
     where.dueDate = {
       ...(input.dueBefore ? { lte: input.dueBefore } : {}),
@@ -87,7 +89,7 @@ export async function listRequirements(
 
   const candidates = await ctx.db.requirement.findMany({ where, select: activityRowSelect });
   const activity = await requirementActivities(ctx.db, candidates);
-  return requirementSummaryPage(ctx.db, activity, 0, input.limit ?? 200);
+  return requirementSummaryPage(ctx.db, activity, input.offset ?? 0, input.limit ?? 200);
 }
 
 export async function getRequirement(ctx: Ctx, id: string): Promise<RequirementDetail> {
@@ -138,7 +140,7 @@ export async function createRequirement(
 ): Promise<RequirementDetail> {
   if (input.members !== undefined && (input.ownerId !== undefined || input.participantIds !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
   if (input.plannedStartDate && input.dueDate && input.plannedStartDate > input.dueDate) throw invalid('计划开始日期不能晚于截止日期');
-  const id = await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const topic = await resolveOptionalTopic(tx, input.topicId);
     const status = input.status ?? 'backlog';
     const now = new Date();

@@ -119,6 +119,43 @@ async function businessSnapshot() {
   return JSON.stringify(result, (_, value: unknown) => typeof value === 'bigint' ? value.toString() : value);
 }
 const mcp = (name: string, args: unknown, auth = token) => post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, auth);
+
+it('从新建 Topic 到讨论回查和周报，MCP 与 CLI 能跟进同一条事项', async () => {
+  const run = async (name: string, args: unknown) => {
+    const res = await post('/api/tools/' + name, args, token);
+    expect(res.status, name).toBe(200);
+    return res.json();
+  };
+  const topic = await run('create_topic', { name: '需求交接场景' });
+  const req = await run('create_requirement', { title: '用户通知设置', topicId: topic.id });
+  const task = await run('create_task', { title: '确认通知文案', requirementId: req.id });
+  const node = { type: 'task', id: task.id };
+  const comment = await run('add_comment', { node, body: '评审同意采用按需通知' });
+  await run('add_comment', { node, parentId: comment.id, body: '验收依据在需求讨论里' });
+  const context = await (await mcp('get_requirement', { id: req.id, includeComments: true })).json();
+  expect(context.result.structuredContent.result.comments).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: comment.id, replies: [expect.objectContaining({ body: '验收依据在需求讨论里' })] }),
+  ]));
+  expect(await db.nodeView.count({ where: { nodeId: req.id } })).toBe(0);
+  const search = await run('search', { query: '按需通知', includeComments: true });
+  expect(search.comments.map((c: { id: string }) => c.id)).toEqual([comment.id]);
+  expect(await run('get_activity', { topicId: topic.id, includeReplies: true })).toMatchObject({
+    items: expect.arrayContaining([expect.objectContaining({ parentId: comment.id })]), hasMore: false,
+  });
+  expect(await run('preview_topic_merge', { id: topic.id })).toEqual({ requirements: 1, independentTasks: 0, childTasks: 1 });
+  await run('update_task', { id: task.id, status: 'done' });
+  await run('confirm_requirement_active', { id: req.id });
+  expect(await run('list_cleanup_candidates', { topicId: topic.id })).toEqual([]);
+
+  await run('retract_comment', { id: comment.id });
+  const actor = await run('get_me', {});
+  await db.comment.create({ data: {
+    nodeType: 'task', nodeId: task.id, kind: 'user', authorId: actor.id, via: 'agent',
+    clientName: 'history-intake', body: '内部来源提到按需通知', links: '[]',
+  } });
+  expect((await run('search', { query: '按需通知', includeComments: true })).comments).toEqual([]);
+});
+
 it('全部写工具拒绝匿名和非法输入且业务数据不变', async () => {
   const owner = await db.user.findFirstOrThrow({ where: { name: '命令测试用户' } });
   const other = await core.upsertUser(db, { imUserId: 'test_other_mcp', name: '另一测试用户' });

@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import { replaceMembers } from './members.ts';
 import type { Prisma } from '@prisma/client';
 import type { IdeaDetail, IdeaSummary, NodeRef } from '../contracts/dto.ts';
@@ -34,7 +35,8 @@ export async function listIdeas(ctx: Ctx, input: ListIdeasInput = {}): Promise<I
   }
   const rows = await ctx.db.idea.findMany({
     where,
-    orderBy: { lastActivityAt: 'desc' },
+    orderBy: [{ lastActivityAt: 'desc' }, { id: 'asc' }],
+    skip: input.offset ?? 0,
     take: input.limit ?? 200,
   });
   return toIdeaSummaries(ctx.db, rows);
@@ -67,7 +69,7 @@ export async function getIdea(ctx: Ctx, id: string): Promise<IdeaDetail> {
 }
 
 export async function createIdea(ctx: Ctx, input: CreateIdeaInput): Promise<IdeaDetail> {
-  const id = await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const idea = await tx.idea.create({
       data: {
         title: input.title,
@@ -141,7 +143,7 @@ export async function updateIdea(ctx: Ctx, input: UpdateIdeaInput): Promise<Idea
 
 /** 想法转需求：生成一个或多个需求，记录来源，想法状态改为已转需求。 */
 export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<IdeaDetail> {
-  await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const idea = await tx.idea.findUnique({ where: { id: input.id } });
     if (!idea) throw notFound('想法');
     const created: NodeRef[] = [];
@@ -182,6 +184,7 @@ export async function convertIdea(ctx: Ctx, input: ConvertIdeaInput): Promise<Id
       kind: 'converted',
       requirements: created,
     });
+    return idea.id;
   });
-  return getIdea(ctx, input.id);
+  return getIdea(ctx, id);
 }

@@ -2,7 +2,7 @@ import type { Me } from '../contracts/dto.ts';
 import type { UpdateSettingsInput } from '../contracts/inputs.ts';
 import type { Db } from '../db.ts';
 import type { Ctx } from './context.ts';
-import { notFound } from './errors.ts';
+import { invalid, notFound } from './errors.ts';
 
 export interface IdentityProfile {
   imUserId: string;
@@ -41,6 +41,18 @@ export async function getMe(ctx: Ctx): Promise<Me> {
 }
 
 export async function updateSettings(ctx: Ctx, input: UpdateSettingsInput): Promise<Me> {
+  if (input.timezone === undefined && input.notifyEnabled === undefined) throw invalid('请指定时区或飞书通知偏好');
+  if (input.timezone !== undefined) {
+    try { new Intl.DateTimeFormat('en', { timeZone: input.timezone }); }
+    catch { throw invalid('时区无效，例如 Asia/Shanghai'); }
+  }
   await ctx.db.user.update({ where: { id: ctx.actor.userId }, data: input });
   return getMe(ctx);
+}
+
+export async function listMemberRoles(ctx: Ctx) {
+  const roles = await ctx.db.member.findMany({
+    where: { role: { not: null } }, distinct: ['role'], select: { role: true }, orderBy: { role: 'asc' },
+  });
+  return roles.flatMap(({ role }) => role ? [role] : []);
 }

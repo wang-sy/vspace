@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import type { Prisma, Task } from '@prisma/client';
 import type { TaskDetail, TaskSummary } from '../contracts/dto.ts';
 import { TASK_CLOSED, type RequirementStatus, type TaskStatus, type Via } from '../contracts/enums.ts';
@@ -124,7 +125,7 @@ function taskStatusFields(current: Pick<Task, 'status' | 'actualStartAt'>, to: T
 export async function createTask(ctx: Ctx, input: CreateTaskInput): Promise<TaskDetail> {
   if (input.members !== undefined && (input.assigneeId !== undefined || input.reviewerId !== undefined)) throw invalid('不能同时提供 members 和旧成员字段，请选择一种方式');
   if (input.plannedStartDate && input.dueDate && input.plannedStartDate > input.dueDate) throw invalid('计划开始日期不能晚于截止日期');
-  const id = await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const requirement = input.requirementId
       ? await tx.requirement.findUnique({ where: { id: input.requirementId } })
       : null;

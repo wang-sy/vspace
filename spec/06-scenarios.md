@@ -18,7 +18,7 @@
 
 周舟让自己的编码 Agent 做"续费设置页"。
 
-1. Agent 先调 `get_requirement`，拿到 PRD、设计稿和之前的讨论。
+1. Agent 先调 `get_requirement` 并传 `includeComments:true`，拿到 PRD、设计稿和之前的讨论。
 2. 开工时调 `update_task` 把状态改为进行中。这是需求下第一个开工的任务，需求自动从待开始变为进行中；两次变化都生成系统评论，需求那条注明是由这个任务触发的。
 3. 提交 MR 后调 `add_comment`，附上 MR 链接和改动说明。中间的多次提交不单独写。
 4. 自测完成后把状态改为待验收。
@@ -28,7 +28,7 @@
 
 许宁收到通知后对 Agent 说："看看这个任务要测什么。"
 
-1. Agent 调 `get_requirement`，拿到任务、MR 和 PRD，分析影响面并生成测试点；许宁把任务改为验收中。
+1. Agent 调 `get_requirement` 并传 `includeComments:true`，拿到任务、MR 和 PRD，分析影响面并生成测试点；许宁把任务改为验收中。
 2. 发现问题时写评论 @ 周舟，把任务退回进行中；问题比较独立时，也可以在需求下新建一个 Bug 类型的任务。
 3. 修好后再次待验收；验收通过时写一条评论（结论 + 测试记录链接），把任务改为已完成。
 4. 三个任务都完成后，需求自动变为验收中。林夏整体走查通过，改为待上线；发版后改为灰度中，全量后改为已完成。
@@ -74,7 +74,7 @@
 
 老唐对 Agent 说："总结一下'会员与支付'这周的进展和卡点。"
 
-1. Agent 调 `get_dashboard` 和 `list_requirements`，再用 `get_requirement` 读本周的评论流（含系统评论）。
+1. Agent 用 `get_activity` 按 Topic 和本周日期读取变更及讨论，传 `includeReplies:true` 并读完各页，再用 `board_summary` 查当前卡点。
 2. 输出：完成了什么、什么在验收、谁卡在哪里、本周讨论出了哪些结论。
 3. 网页端可以直接看 Topic 详情的看板和最近动态。
 
