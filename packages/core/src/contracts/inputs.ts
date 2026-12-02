@@ -13,14 +13,14 @@ import {
 const id = z.string().min(1);
 const title = z.string().trim().min(1, '标题不能为空').max(200);
 const markdown = z.string().max(100_000);
-const date = z
+const calendarDay = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, '日期格式应为 YYYY-MM-DD')
   .refine((value) => {
     const parsed = new Date(`${value}T00:00:00Z`);
     return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-  }, '日期不存在')
-  .nullable();
+  }, '日期不存在');
+const date = calendarDay.nullable();
 const userRef = z.string().min(1).describe('用户 ID，或团队内唯一的用户名');
 const tagNames = z
   .array(z.string().trim().min(1).max(40))
@@ -28,6 +28,7 @@ const tagNames = z
   .describe('标签名列表（整体替换）；不存在的标签会自动新建，建议先用 list_tags 复用已有标签');
 const reason = z.string().trim().max(2000).optional().describe('变更原因，会写进系统评论');
 const limit = z.number().int().min(1).max(200).optional();
+const offset = z.number().int().min(0).optional();
 
 export const nodeTypeSchema = z.enum(NODE_TYPES);
 export const nodeRefInput = z.object({ type: nodeTypeSchema, id });
@@ -104,6 +105,7 @@ export const listIdeasInput = z.object({
   proposerId: userRef.optional(),
   includeClosed: z.boolean().optional(),
   limit,
+  offset,
 });
 
 // ---------- 需求 ----------
@@ -162,12 +164,13 @@ export const listRequirementsInput = z.object({
   role: z.string().trim().max(20).optional(),
   tags: z.array(z.string()).optional(),
   blocked: z.boolean().optional(),
-  dueBefore: z.string().optional(),
-  dueAfter: z.string().optional(),
+  dueBefore: calendarDay.optional(),
+  dueAfter: calendarDay.optional(),
   createdAfter: z.string().optional(),
   includeClosed: z.boolean().optional().describe('是否包含已完成、已取消'),
   query: z.string().optional(),
   limit,
+  offset,
 });
 
 // ---------- 任务 ----------
@@ -225,7 +228,7 @@ export const listTasksInput = z.object({
   includeClosed: z.boolean().optional(),
   query: z.string().optional(),
   limit,
-  offset: z.number().int().min(0).optional(),
+  offset,
 });
 
 // ---------- 关联 ----------
@@ -281,6 +284,7 @@ export const editCommentInput = z.object({
 
 export const listCommentsInput = z.object({
   node: nodeRefInput,
+  markRead: z.boolean().optional().describe('更新当前用户的查看时间，影响网页的新回复提示'),
 });
 
 export const historyInput = z.object({
@@ -289,14 +293,18 @@ export const historyInput = z.object({
 });
 
 export const activityInput = z.object({
+  includeReplies: z.boolean().optional(),
   topicId: z.string().optional(),
+  from: calendarDay.optional(),
+  to: calendarDay.optional(),
   limit,
+  offset,
 });
 
 export const searchInput = z.object({
   query: z.string().trim().min(1),
   limit,
-  offset: z.number().int().min(0).optional(),
+  offset,
 });
 
 export const listUsersInput = z.object({ query: z.string().optional() });
@@ -346,9 +354,15 @@ export const changeMemberInput = z.object({
 export const aggregateInput = z.object({
   includePersonSummary: z.boolean().optional(),
   topicIds: z.array(z.string()).optional().describe('Topic ID 或名称的列表，none 表示未归类'), memberId: z.string().optional().describe('用户 ID 或唯一用户名'), role: z.string().optional(),
-  status: z.array(z.string()).optional(), priority: z.array(z.string()).optional(), type: z.array(z.string()).optional(),
+  memberIds: z.array(userRef).max(100).optional().describe('多个成员取任一，不可与 memberId 同传'),
+  roles: z.array(z.string().trim().min(1).max(20)).max(100).optional().describe('多个职能取任一，不可与 role 同传；成员与职能匹配同一条记录'),
+  status: z.array(z.union([z.enum(REQUIREMENT_STATUSES), z.enum(TASK_STATUSES)])).optional(),
+  priority: z.array(z.enum(PRIORITIES)).optional(),
+  type: z.array(z.union([z.enum(REQUIREMENT_TYPES), z.enum(TASK_TYPES)])).optional(),
+  includeClosed: z.boolean().optional().describe('甘特默认隐藏已完成、已取消，按关闭状态筛选时默认显示；其他视图默认包含已关闭'),
   mine: z.boolean().optional(), overdue: z.boolean().optional(), blocked: z.boolean().optional(),
   unfinished: z.boolean().optional(), query: z.string().optional(), includeTasks: z.boolean().optional(), includeActivityDates: z.boolean().optional(),
-  from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  dateMode: z.enum(['lifecycle', 'gantt']).optional().describe('lifecycle 按事项存续区间，gantt 按网页甘特的计划或有证据的活动日期筛选；单纯记录的执行日期不算窗口活动'),
+  from: calendarDay.optional(), to: calendarDay.optional(),
 });
 export type AggregateInput = z.infer<typeof aggregateInput>;

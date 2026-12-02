@@ -34,4 +34,5 @@ export function displayClientName(stored: string | null): string | null {
 export interface Ctx {
   db: Db;
   actor: Actor;
+  idempotency?: { tool: string; key: string; inputHash: string };
 }

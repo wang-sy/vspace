@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import { queueNotification } from './notification-context.ts';
 import type { Comment as CommentRow } from '@prisma/client';
 import type { Comment, CommentVersion } from '../contracts/dto.ts';
@@ -7,6 +8,7 @@ import type {
   EditCommentInput,
   ListCommentsInput,
   NodeRefInput,
+  SearchInput,
 } from '../contracts/inputs.ts';
 import type { Tx } from '../db.ts';
 import { isRestrictedClient, storedClientName, type Ctx } from './context.ts';
@@ -35,7 +37,7 @@ async function viewComment(ctx: Ctx, id: string): Promise<Comment> {
 }
 
 export async function addComment(ctx: Ctx, input: AddCommentInput): Promise<Comment> {
-  const id = await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const node = await getNodeRef(tx, input.node);
     let parentId: string | null = null;
     if (input.parentId) {
@@ -115,7 +117,8 @@ export async function retractComment(ctx: Ctx, id: string): Promise<Comment> {
 
 export async function commentVersions(ctx: Ctx, id: string): Promise<CommentVersion[]> {
   const comment = await ctx.db.comment.findUnique({ where: { id }, select: { clientName: true } });
-  if (comment && isRestrictedClient(comment.clientName)) throw forbidden('来源受限');
+  if (!comment) throw notFound('评论');
+  if (isRestrictedClient(comment.clientName)) throw forbidden('来源受限');
   const rows = await ctx.db.commentVersion.findMany({
     where: { commentId: id },
     orderBy: { createdAt: 'desc' },
@@ -125,6 +128,21 @@ export async function commentVersions(ctx: Ctx, id: string): Promise<CommentVers
     links: JSON.parse(r.links) as string[],
     createdAt: iso(r.createdAt),
   }));
+}
+
+/** 按可见的用户评论分页。受限原文和撤回记录均不能影响结果或占据分页位置。 */
+export async function searchCommentBodies(ctx: Ctx, input: SearchInput): Promise<Comment[]> {
+  // Classify the stored client labels with the same rule as the comment view, before applying offset.
+  const clients = await ctx.db.comment.findMany({
+    where: { kind: 'user', clientName: { not: null } }, distinct: ['clientName'], select: { clientName: true },
+  });
+  const visible = clients.flatMap(({ clientName }) => clientName && !isRestrictedClient(clientName) ? [clientName] : []);
+  const rows = await ctx.db.comment.findMany({
+    where: { kind: 'user', retracted: false, body: { contains: input.query },
+      OR: [{ clientName: null }, { clientName: { in: visible } }] },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: input.offset ?? 0, take: input.limit ?? 20,
+  });
+  return toComments(ctx.db, rows);
 }
 
 export async function resolveComment(ctx: Ctx, id: string, resolved: boolean): Promise<Comment> {
@@ -164,7 +182,7 @@ export async function listComments(ctx: Ctx, input: ListCommentsInput): Promise<
     viewerId: ctx.actor.userId,
     lastViewedAt: view?.viewedAt ?? null,
   });
-  await ctx.db.nodeView.upsert({
+  if (input.markRead !== false) await ctx.db.nodeView.upsert({
     where: { userId_nodeType_nodeId: key },
     create: { ...key, viewedAt: new Date() },
     update: { viewedAt: new Date() },

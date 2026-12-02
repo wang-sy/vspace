@@ -6,6 +6,7 @@ import { api } from '../lib/api.ts';
 import { authErrors } from '../lib/auth-errors.ts';
 import { useAction, useMe } from '../lib/hooks.ts';
 import { relativeTime } from '../lib/time.ts';
+import { skillInstallCommand } from '../lib/skill-install.ts';
 import { Icon } from '../components/Icon.tsx';
 import { fieldButton, Picker } from '../components/Picker.tsx';
 import { toast } from '../components/toast.tsx';
@@ -16,16 +17,17 @@ function timezones(): string[] {
   return intl.supportedValuesOf?.('timeZone') ?? ['Asia/Shanghai', 'Asia/Tokyo', 'Asia/Singapore', 'Europe/London', 'America/Los_Angeles', 'UTC'];
 }
 
-function CodeLine({ text }: { text: string }) {
+function CodeLine({ text, wrap = false }: { text: string; wrap?: boolean }) {
   return (
     <div className="flex items-center gap-2 rounded-md bg-canvas px-3 py-2 font-mono text-[13px]">
-      <span className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap">{text}</span>
+      <span className={wrap ? "min-w-0 flex-1 whitespace-pre-wrap break-words" : "min-w-0 flex-1 overflow-x-auto whitespace-nowrap"}>{text}</span>
       <button
         type="button"
         aria-label="复制"
         className="shrink-0 rounded px-1.5 py-0.5 text-[12px] text-ink-3 hover:bg-line hover:text-ink"
         onClick={() => {
-          void navigator.clipboard?.writeText(text).then(() => toast('已复制'));
+          if (!navigator.clipboard) return toast('请选中命令并手动复制', 'error');
+          void navigator.clipboard.writeText(text).then(() => toast('已复制')).catch(() => toast('请选中命令并手动复制', 'error'));
         }}
       >
         复制
@@ -46,6 +48,8 @@ export function SettingsPage() {
   const save = useAction((patch: { timezone?: string; notifyEnabled?: boolean }) => api.patch('/api/me', patch), { success: '已保存' });
   const revoke = useAction((id: string) => api.del(`/api/tokens/${id}`), { success: '已撤销' });
   const origin = window.location.origin;
+  const skillUrl = origin + '/downloads/vspace/SKILL.md';
+  const cliUrl = origin + '/downloads/vspace/vspace-cli.tgz';
   if (!me.data) return <Loading />;
   const m = me.data;
 
@@ -99,23 +103,35 @@ export function SettingsPage() {
         <div className="space-y-5 rounded-lg border border-line bg-white p-4 text-sm">
           <div>
             <div className="mb-1 flex items-center gap-2 font-medium">
-              <Icon name="bot" size={16} /> MCP（Claude、Cursor 等）
+              <Icon name="bot" size={16} /> MCP 连接
             </div>
             <p className="mb-2 text-[13px] text-ink-3">在 Agent 里添加一个远程 MCP 服务器，首次连接时会跳到这里请你授权。</p>
             <CodeLine text={`${origin}/mcp`} />
-            <p className="mt-2 mb-1 text-[13px] text-ink-3">例如 Claude Code：</p>
+            <p className="mt-2 mb-1 text-[13px] text-ink-3">Codex</p>
+            <CodeLine text={`codex mcp add vspace --url ${origin}/mcp`} />
+            <p className="mt-2 mb-1 text-[13px] text-ink-3">Claude Code</p>
             <CodeLine text={`claude mcp add --transport http vspace ${origin}/mcp`} />
+          </div>
+          <div>
+            <div className="mb-1 font-medium">Codex 团队 Skill</div>
+            <p className="mb-2 text-[13px] text-ink-3">在本机终端运行这条命令，安装或更新团队协作说明。</p>
+            <CodeLine text={skillInstallCommand(skillUrl)} />
+            <a className="mt-1 inline-block text-primary-600" href={skillUrl} download="SKILL.md">下载 SKILL.md</a>
+            <p className="mt-2 text-[13px] text-ink-3">新开一个 Codex 对话，输入“用 VSpace 查我待验收的任务”验证接入。</p>
+            <p className="mt-3 mb-1 text-[13px] text-ink-3">团队项目可将这段指引加入仓库的 AGENTS.md。</p>
+            <CodeLine wrap text="本项目用 VSpace 跟进团队工作。接手、推进、交接和验收共享事项时使用 vspace Skill，先找到现有事项，按实际证据同步状态。只读请求保持只读。" />
           </div>
           <div>
             <div className="mb-1 flex items-center gap-2 font-medium">
               <Icon name="terminal" size={16} /> 命令行
             </div>
-            <p className="mb-2 text-[13px] text-ink-3">登录时终端会给出一个验证码，在浏览器里确认即可。</p>
+            <p className="mb-2 text-[13px] text-ink-3">需要 Node.js 22 或更高版本。安装后运行登录命令，在浏览器中确认设备码。</p>
             <div className="space-y-1.5">
+              <CodeLine text={`npm install -g '${cliUrl}'`} />
               <CodeLine text={`vspace login --server ${origin}`} />
               <CodeLine text="vspace mine" />
-              <CodeLine text={'vspace idea add "想法标题"'} />
             </div>
+            <a className="mt-1 inline-block text-primary-600" href={cliUrl} download="vspace-cli.tgz">下载 CLI 安装包</a>
           </div>
         </div>
       </Section>

@@ -58,7 +58,7 @@ export async function changeMember(ctx: Ctx, input: {
 }) {
   const { recordEvent, touch } = await import('./journal.ts');
   const { notFound } = await import('./errors.ts');
-  await ctx.db.$transaction(async (tx) => {
+  return ctx.db.$transaction(async (tx) => {
     const { type, id } = input.node;
     const node = type === 'task' ? await tx.task.findUnique({ where: { id } }) : await tx.requirement.findUnique({ where: { id } });
     if (!node) throw notFound(type === 'task' ? '任务' : '需求');
@@ -85,5 +85,9 @@ export async function changeMember(ctx: Ctx, input: {
       await recordEvent(tx, ctx.actor, input.node, { kind: 'changed', changes: [{ field: 'members', ...diff }] });
       await touch(tx, type, id, undefined, ctx.actor);
     }
+    return {
+      ok: true, node: input.node,
+      members: after.map(m => ({ user: users(m.userId), duty: m.duty, role: m.role })),
+    };
   });
 }

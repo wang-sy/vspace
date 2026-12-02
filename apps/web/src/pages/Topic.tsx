@@ -45,7 +45,7 @@ function TopicView({ topic }: { topic: Topic }) {
   const [merging, setMerging] = useState(false);
   const [targetId, setTargetId] = useState('');
   const topics = useTopics();
-  const allRequirements = useQuery({ queryKey: ['merge-count', topic.id], queryFn: () => api.get<{ requirements: number }>(`/api/topics/${topic.id}/merge-preview`), enabled: merging });
+  const preview = useQuery({ queryKey: ['merge-count', topic.id], queryFn: () => api.get<{ requirements: number; independentTasks: number; childTasks: number }>(`/api/topics/${topic.id}/merge-preview`), enabled: merging });
   const merge = useAction((target: string) => api.post('/api/topics/merge', { sourceIds: [topic.id], targetId: target }));
   const update = useUpdate('topics', topic.id);
   const ref = { id: topic.id, name: topic.name };
@@ -119,8 +119,8 @@ function TopicView({ topic }: { topic: Topic }) {
       {tab === 'gantt' && <Gantt topicId={topic.id} />}
       {tab === 'activity' && <TopicActivity topicId={topic.id} />}
       <EditTopicDialog topic={topic} open={editing} onClose={() => setEditing(false)} />
-      <Dialog open={merging} onClose={() => setMerging(false)} title="合并 Topic" footer={<><Button onClick={() => setMerging(false)}>取消</Button><Button variant="primary" disabled={!targetId || !allRequirements.data || merge.isPending} onClick={() => merge.mutate(targetId, { onSuccess: () => setMerging(false) })}>确认合并</Button></>}>
-        <p className="mb-3 text-sm">将移动 {allRequirements.data?.requirements ?? '…'} 个需求及独立任务，来源 Topic 将被归档。</p>
+      <Dialog open={merging} onClose={() => setMerging(false)} title="合并 Topic" footer={<><Button onClick={() => setMerging(false)}>取消</Button><Button variant="primary" disabled={!targetId || !preview.data || merge.isPending} onClick={() => merge.mutate(targetId, { onSuccess: () => setMerging(false) })}>确认合并</Button></>}>
+        <p className="mb-3 text-sm">{preview.data ? `将移动 ${preview.data.requirements} 个需求和 ${preview.data.independentTasks} 个独立任务，${preview.data.childTasks} 个子任务随需求迁移。来源 Topic 将归档。` : preview.isError ? '无法读取合并影响，请重试。' : '正在统计合并影响…'}</p>
         <SelectControl label="选择目标 Topic" value={targetId} onChange={setTargetId} className="w-full justify-between" options={[{ value: '', label: '选择目标 Topic' }, ...(topics.data ?? []).filter(t => t.id !== topic.id).map(t => ({ value: t.id, label: t.name }))]} />
       </Dialog>
     </>

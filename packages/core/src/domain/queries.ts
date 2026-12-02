@@ -1,5 +1,7 @@
 // 跨对象的查询：我的待办、团队概览、动态、变更记录、搜索。
 import type { Prisma } from '@prisma/client';
+import { ganttInterval } from '../contracts/gantt.ts';
+import { invalid } from './errors.ts';
 import type {
   Comment,
   HistoryEntry,
@@ -239,17 +241,57 @@ async function mentionsOf(ctx: Ctx, me: string): Promise<Comment[]> {
   return toComments(db, rows);
 }
 
+/** Fetch one extra row so the last full page is distinguishable from a continuing page. */
+export async function pageItems<I extends { offset?: number; limit?: number }, T>(
+  load: (input: I) => Promise<T[]>,
+  input: I,
+  defaultLimit = 200,
+) {
+  const offset = input.offset ?? 0;
+  const limit = input.limit ?? defaultLimit;
+  const rows = await load({ ...input, offset, limit: limit + 1 });
+  const hasMore = rows.length > limit;
+  return { items: rows.slice(0, limit), offset, limit, hasMore, nextOffset: hasMore ? offset + limit : null };
+}
+
+function validateRange(from?: string, to?: string) {
+  if (from && to && from > to) throw invalid('开始日期不能晚于结束日期');
+}
+
+/** First instant of the requested local date, including zones that change offset at midnight. */
+function localDayBoundary(day: string, formatter: Intl.DateTimeFormat, exclusiveEnd: boolean) {
+  const midnightUTC = Date.parse(day + 'T00:00:00Z');
+  let lo = midnightUTC - DAY;
+  let hi = midnightUTC + 2 * DAY;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const localDate = formatter.format(new Date(mid));
+    if (localDate < day || (exclusiveEnd && localDate === day)) lo = mid + 1;
+    else hi = mid;
+  }
+  return new Date(lo);
+}
+
 /** 最近动态：评论和系统事件，按时间倒序。 */
 export async function activity(ctx: Ctx, input: ActivityInput = {}): Promise<Comment[]> {
   const db = ctx.db;
-  const where: Prisma.CommentWhereInput = { parentId: null };
+  validateRange(input.from, input.to);
+  const where: Prisma.CommentWhereInput = input.includeReplies ? {} : { parentId: null };
+  if (input.from || input.to) {
+    const formatter = calendarFormatter(await timezoneFor(ctx));
+    where.createdAt = {
+      ...(input.from && { gte: localDayBoundary(input.from, formatter, false) }),
+      ...(input.to && { lt: localDayBoundary(input.to, formatter, true) }),
+    };
+  }
   if (input.topicId) {
     const scope = await topicScope(db, (await resolveTopic(db, input.topicId)).id);
     where.OR = scope.filter;
   }
   const rows = await db.comment.findMany({
     where,
-    orderBy: { createdAt: 'desc' },
+    orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+    skip: input.offset ?? 0,
     take: input.limit ?? 50,
   });
   return toComments(db, rows);
@@ -330,14 +372,31 @@ export async function listUsers(ctx: Ctx, input: ListUsersInput = {}): Promise<U
 
 /** 批量读取跨 Topic 视图。筛选在组装后应用，成员和任务计数均为批量查询。 */
 export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
-  const [timezone, member, topics] = await Promise.all([timezoneFor(ctx), input.memberId ? resolveUser(ctx.db, input.memberId) : null, Promise.all((input.topicIds ?? []).map(async (ref) => ref === 'none' ? ref : (await resolveTopic(ctx.db, ref)).id))]);
+  validateRange(input.from, input.to);
+  const ganttWindow = input.dateMode === 'gantt' && (input.from || input.to)
+    ? { start: input.from ?? '0000-01-01', end: input.to ?? '9999-12-31' }
+    : undefined;
+  if (input.memberId !== undefined && input.memberIds !== undefined) throw invalid('memberId 与 memberIds 不能同时使用');
+  if (input.role !== undefined && input.roles !== undefined) throw invalid('role 与 roles 不能同时使用');
+  const memberRefs = input.memberIds ?? (input.memberId ? [input.memberId] : []);
+  const roles = input.roles ?? (input.role ? [input.role] : []);
+  const [timezone, members, topics] = await Promise.all([
+    timezoneFor(ctx),
+    Promise.all([...new Set(memberRefs)].map(ref => resolveUser(ctx.db, ref))),
+    Promise.all((input.topicIds ?? []).map(async ref => ref === 'none' ? ref : (await resolveTopic(ctx.db, ref)).id)),
+  ]);
+  const memberIds = new Set(members.map(m => m.id));
+  const showClosed = input.includeClosed ?? (input.dateMode !== 'gantt' ||
+    input.status?.some(status => status === 'done' || status === 'cancelled'));
   const formatter = calendarFormatter(timezone);
+  const effectiveTimezone = formatter.resolvedOptions().timeZone;
+  if (!memberIds.size && input.mine) memberIds.add(ctx.actor.userId);
   const today = formatter.format(new Date());
   const [rr, tr] = await Promise.all([
     ctx.db.requirement.findMany({ orderBy: { lastActivityAt: 'desc' } }),
     input.includeTasks ? ctx.db.task.findMany({ orderBy: { lastActivityAt: 'desc' } }) : Promise.resolve([]),
   ]);
-  const activity = await businessActivities(ctx.db, rr, tr, input.includeActivityDates ? formatter : undefined);
+  const activity = await businessActivities(ctx.db, rr, tr, input.includeActivityDates || ganttWindow ? formatter : undefined);
   const [rs, ts] = await Promise.all([
     toRequirementSummaries(ctx.db, rr, activity.requirements),
     toTaskSummaries(ctx.db, tr, activity.tasks),
@@ -348,30 +407,57 @@ export async function aggregate(ctx: Ctx, input: AggregateInput = {}) {
     const closed = ['done', 'cancelled'].includes(item.status);
     const start = ('plannedStartDate' in item && item.plannedStartDate) || item.actualStartAt || item.createdAt;
     const end = (closed && item.closedAt) || (!closed && item.dueDate && item.dueDate < today ? today : item.dueDate) || today;
-    return (!input.topicIds?.length || topics.includes(item.topic?.id ?? 'none')) &&
-      (!input.memberId || item.members.some((m) => m.user.id === member?.id)) &&
-      (!input.mine || item.members.some((m) => m.user.id === ctx.actor.userId)) &&
-      (!input.role || item.members.some((m) => m.role === input.role)) &&
+    const matchesWindow = ganttWindow
+      ? !!ganttInterval(item, effectiveTimezone, ganttWindow)
+      : (!input.from || (end.length > 10 ? formatter.format(new Date(end)) : end) >= input.from)
+        && (!input.to || (start.length > 10 ? formatter.format(new Date(start)) : start) <= input.to);
+    return matchesWindow && (showClosed || !closed) &&
+      (!input.topicIds?.length || topics.includes(item.topic?.id ?? 'none')) &&
+      (!(memberIds.size || roles.length) || item.members.some((m) =>
+        (!memberIds.size || memberIds.has(m.user.id)) && (!roles.length || (!!m.role && roles.includes(m.role))))) &&
+      (!input.mine || !members.length || item.members.some((m) => m.user.id === ctx.actor.userId)) &&
       (!input.status?.length || input.status.includes(item.status)) &&
       (!input.priority?.length || input.priority.includes(item.priority)) &&
       (!input.type?.length || input.type.includes(item.type)) &&
       (!input.overdue || (!!item.dueDate && item.dueDate < today && !closed)) &&
       (!input.blocked || item.blocked) && (!input.unfinished || !closed) &&
-      (!input.query || item.title.toLocaleLowerCase().includes(input.query.toLocaleLowerCase())) &&
-      (!input.from || (end.length > 10 ? formatter.format(new Date(end)) : end) >= input.from) && (!input.to || (start.length > 10 ? formatter.format(new Date(start)) : start) <= input.to);
+      (!input.query || item.title.toLocaleLowerCase().includes(input.query.toLocaleLowerCase()));
   };
-  return { requirements: requirements.filter(matches).sort(compareActivity), tasks: tasks.filter(matches).sort(compareActivity) };
+  const matchedRequirements = requirements.filter(matches).sort(compareActivity);
+  const matchedTasks = tasks.filter(matches).sort(compareActivity);
+  if (input.dateMode === 'gantt' && input.includeTasks) {
+    const parentIds = new Set(matchedTasks.flatMap(task => task.requirement ? [task.requirement.id] : []));
+    for (const match of matchedRequirements) parentIds.delete(match.id);
+    return {
+      requirements: matchedRequirements, tasks: matchedTasks,
+      parentRequirements: requirements.filter(r => parentIds.has(r.id)).sort(compareActivity),
+    };
+  }
+  return { requirements: matchedRequirements, tasks: matchedTasks };
 }
 
 export async function boardSummary(ctx: Ctx, input: AggregateInput = {}) {
-  const data = await aggregate(ctx, { ...input, includeTasks: true });
+  const data = await aggregate(ctx, { ...input, includeTasks: input.includeTasks ?? true });
   const today = await todayFor(ctx);
   const items = [...data.requirements.map((x) => ({ ...x, nodeType: 'requirement' as const })), ...data.tasks.map((x) => ({ ...x, nodeType: 'task' as const }))];
-  const byStatus: Record<string, number> = {}, byTopic: Record<string, number> = {}, byPerson: Record<string, number> = {};
+  const counts = () => ({ total: 0, byStatus: Object.create(null) as Record<string, number>, byTopic: Object.create(null) as Record<string, number> });
+  const combined = counts();
+  const byNodeType = { requirement: counts(), task: counts() };
+  const byPerson: Record<string, number> = Object.create(null);
   for (const item of items) {
-    byStatus[item.status] = (byStatus[item.status] ?? 0) + 1;
-    const topic = item.topic?.name ?? '未归类'; byTopic[topic] = (byTopic[topic] ?? 0) + 1;
-    for (const id of new Set(item.members.map((m) => m.user.id))) byPerson[id] = (byPerson[id] ?? 0) + 1;
+    const topic = item.topic?.name ?? '未归类';
+    for (const group of [combined, byNodeType[item.nodeType]]) {
+      group.total++;
+      group.byStatus[item.status] = (group.byStatus[item.status] ?? 0) + 1;
+      group.byTopic[topic] = (group.byTopic[topic] ?? 0) + 1;
+    }
+    if (input.includePersonSummary) {
+      for (const id of new Set(item.members.map((m) => m.user.id))) byPerson[id] = (byPerson[id] ?? 0) + 1;
+    }
   }
-  return { byStatus, byTopic, ...(input.includePersonSummary ? { byPerson } : {}), overdue: items.filter((x) => x.dueDate && x.dueDate < today && !['done', 'cancelled'].includes(x.status)), blocked: items.filter((x) => x.blocked && !['done', 'cancelled'].includes(x.status)) };
+  return {
+    ...combined, byNodeType, ...(input.includePersonSummary ? { byPerson } : {}),
+    overdue: items.filter((x) => x.dueDate && x.dueDate < today && !['done', 'cancelled'].includes(x.status)),
+    blocked: items.filter((x) => x.blocked && !['done', 'cancelled'].includes(x.status)),
+  };
 }

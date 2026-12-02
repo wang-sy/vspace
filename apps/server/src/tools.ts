@@ -23,13 +23,14 @@ function tool<S extends z.AnyZodObject>(
 }
 
 const byId = (what: string) => z.object({ id: z.string().min(1).describe(`${what} ID`) });
+const withPageInfo = z.boolean().optional().describe('true 返回 items、offset、limit、hasMore、nextOffset；不传则返回当前页数组。');
 
 export const tools: Tool[] = [
   tool('manage_node_chat', '为 Topic、需求或任务创建飞书群并邀请相关成员，已有群时同步成员；bind 绑定已有群或用 null 解除。', nodeChatToolInput,
     (ctx, { nodeType, id, ...action }) => manageNodeChat(ctx.deps, ctx, { type: nodeType, id }, action)),
   // ---------- 看全局 ----------
-  tool('board_summary', '默认以 Topic 进展为主撰写周报，按状态和 Topic 汇总需求和任务；includePersonSummary 为 true 时附带成员 ID 计数，并返回未结束的逾期及阻塞事项。支持聚合筛选。', core.aggregateInput, (ctx, input) => core.boardSummary(ctx, input)),
-  tool('timeline', '返回与指定日期范围有交集的需求及其日期；includeTasks 为 true 时同时返回任务。from 和 to 为 YYYY-MM-DD。', core.aggregateInput, (ctx, input) => core.aggregate(ctx, input)),
+  tool('board_summary', '按状态、Topic 统计事项，返回逾期和阻塞明细。默认合计需求与任务，byNodeType 分别列出两类计数。复现网页需求看板请传 includeTasks:false。', core.aggregateInput.omit({includeActivityDates: true}), (ctx, input) => core.boardSummary(ctx, input)),
+  tool('timeline', '默认按存续区间查询需求。dateMode:gantt 按甘特图的计划和实际活动匹配日期，默认隐藏已关闭事项，可传 includeClosed:true。includeTasks:true 同时返回任务；parentRequirements 是补充的父项上下文。', core.aggregateInput.omit({includePersonSummary: true}), (ctx, input) => core.aggregate(ctx, input)),
   tool(
     'get_dashboard',
     '团队概览默认以事项进展为主，附未完成任务供展示跟进者；仅明确指定 groupBy=member 才返回按成员聚合的视图。传 topicId 只看某个 Topic。',
@@ -44,10 +45,22 @@ export const tools: Tool[] = [
   ),
   tool(
     'search',
-    '按关键词搜索 Topic、想法、需求、任务（标题和描述）。',
-    core.searchInput,
-    (ctx, input) => core.search(ctx, input),
+    '按关键词搜索事项标题、描述和想法结论。includeComments:true 也搜索可见的用户评论正文（含回复）。offset、limit 分别作用于每类结果。',
+    core.searchInput.extend({ includeComments: z.boolean().optional() }),
+    async (ctx, { includeComments, ...input }) => {
+      const [items, comments] = await Promise.all([
+        core.search(ctx, input),
+        includeComments ? core.searchCommentBodies(ctx, input) : undefined,
+      ]);
+      return comments ? { ...items, comments } : items;
+    },
   ),
+  tool('get_activity', '读取全团队或指定 Topic 的近期动态，从新到旧。from/to 是本人时区的日期；includeReplies:true 同时列出回复。按 nextOffset 翻页。', core.activityInput,
+    (ctx, input) => core.pageItems(page => core.activity(ctx, page), input, 50)),
+  tool('get_me', '查看当前授权账号、时区和飞书通知偏好。', z.object({}), (ctx) => core.getMe(ctx)),
+  tool('update_my_settings', '更新当前账号的时区或飞书通知偏好，返回更新后的本人资料。', core.updateSettingsInput,
+    (ctx, input) => core.updateSettings(ctx, input)),
+  tool('list_member_roles', '列出团队实际使用的职能名称，可用于成员或看板筛选。', z.object({}), ctx => core.listMemberRoles(ctx)),
   tool('list_users', '列出团队成员，用于查用户 ID。', core.listUsersInput, (ctx, input) =>
     core.listUsers(ctx, input),
   ),
@@ -57,11 +70,17 @@ export const tools: Tool[] = [
     core.listTopics(ctx, input),
   ),
   tool('get_topic', '查看一个 Topic 的详情。', byId('Topic'), (ctx, input) => core.getTopic(ctx, input.id)),
+  tool('create_topic', '创建一个团队协作方向，可指定负责人和描述。', core.createTopicInput,
+    async (ctx, input) => core.createTopic(ctx, await withVerifiedChat(ctx.deps, input))),
+  tool('update_topic', '修改 Topic 名称、说明、负责人或群。archived:true 归档，false 恢复。', core.updateTopicInput,
+    async (ctx, input) => core.updateTopic(ctx, await withVerifiedChat(ctx.deps, input))),
+  tool('preview_topic_merge', '查看一个来源 Topic 合并时会移动的需求数、独立任务数及随需求迁移的子任务数。', byId('来源 Topic'),
+    (ctx, input) => core.previewTopicMerge(ctx, input.id)),
   tool('merge_topics', '将来源 Topic 的需求和独立任务迁入目标 Topic，归档来源，不发送逐条通知。', core.mergeTopicsInput, (ctx, input) => core.mergeTopics(ctx, input)),
 
   // ---------- 想法 ----------
-  tool('list_ideas', '列出想法池里的想法。默认不含已转需求和已关闭的。', core.listIdeasInput, (ctx, input) =>
-    core.listIdeas(ctx, input),
+  tool('list_ideas', '列出想法。默认不含已转需求和已关闭的。完整遍历请传 withPageInfo:true 并按 nextOffset 翻页。', core.listIdeasInput.extend({ withPageInfo }), (ctx, { withPageInfo, ...input }) =>
+    withPageInfo ? core.pageItems(page => core.listIdeas(ctx, page), input) : core.listIdeas(ctx, input),
   ),
   tool('get_idea', '查看想法详情（含结论、转出的需求）。评论用 list_comments 查。', byId('想法'), (ctx, input) =>
     core.getIdea(ctx, input.id),
@@ -85,18 +104,25 @@ export const tools: Tool[] = [
   // ---------- 需求 ----------
   tool(
     'list_requirements',
-    '列出需求。可按 Topic（none 表示未归类）、状态、类型、优先级、负责人、参与人、标签、是否阻塞、预计上线日期筛选。默认不含已完成、已取消。',
-    core.listRequirementsInput,
-    (ctx, input) => core.listRequirements(ctx, input),
+    '列出需求。按 Topic（none 表示未归类）、状态、类型、优先级、成员、标签、阻塞和预计上线日期筛选。默认仅未结束项，每页最多 200 条。完整遍历请传 withPageInfo:true 并按 nextOffset 翻页。',
+    core.listRequirementsInput.extend({ withPageInfo }),
+    (ctx, { withPageInfo, ...input }) => withPageInfo ? core.pageItems(page => core.listRequirements(ctx, page), input) : core.listRequirements(ctx, input),
   ),
   tool(
     'get_requirement',
-    '查看需求详情：任务、状态停留时长、关联项、来源想法。完整讨论用 list_comments 查。',
-    byId('需求'),
-    (ctx, input) => core.getRequirement(ctx, input.id),
+    '查看需求、子任务、状态历史和关联项。includeComments:true 同时返回需求及其子任务的讨论与链接，不改变已读状态。',
+    byId('需求').extend({ includeComments: z.boolean().optional() }),
+    async (ctx, { id, includeComments }) => {
+      const detail = await core.getRequirement(ctx, id);
+      if (!includeComments) return detail;
+      const comments = await core.listComments(ctx, { node: { type: 'requirement', id }, markRead: false });
+      return { ...detail, comments };
+    },
   ),
   tool('finish_requirements', '批量完成需求；openTasks 可选 done、cancel 或 keep，默认 keep 并提示保留的未完成任务。', core.finishRequirementsInput, (ctx, input) => core.finishRequirements(ctx, input)),
   tool('list_cleanup_candidates', '列出待收尾需求和命中原因，可按 Topic 筛选。', z.object({ topicId: z.string().optional() }), (ctx, input) => core.listCleanupCandidates(ctx, input)),
+  tool('confirm_requirement_active', '确认需求仍在推进并留下记录，14 天内不再列入待收尾候选。', byId('需求'),
+    (ctx, input) => core.confirmRequirementActive(ctx, input.id)),
   tool('create_requirement', '新建需求。Topic 拿不准可以不填，留在未归类。', core.createRequirementInput, async (ctx, input) =>
     core.createRequirement(ctx, await withVerifiedChat(ctx.deps, input)),
   ),
@@ -117,9 +143,9 @@ export const tools: Tool[] = [
   // ---------- 任务 ----------
   tool(
     'list_tasks',
-    '列出任务。可按需求、Topic（none 表示不挂）、执行人、验收人、状态、类型、标签、是否阻塞筛选。默认不含已完成、已取消。',
-    core.listTasksInput,
-    (ctx, input) => core.listTasks(ctx, input),
+    '列出任务。按需求、Topic（none 表示不挂）、执行人、验收人、状态、类型、标签和阻塞筛选。默认仅未结束项，每页最多 200 条。完整遍历请传 withPageInfo:true 并按 nextOffset 翻页。',
+    core.listTasksInput.extend({ withPageInfo }),
+    (ctx, { withPageInfo, ...input }) => withPageInfo ? core.pageItems(page => core.listTasks(ctx, page), input) : core.listTasks(ctx, input),
   ),
   tool('get_task', '查看任务详情。', byId('任务'), (ctx, input) => core.getTask(ctx, input.id)),
   tool(
@@ -135,19 +161,17 @@ export const tools: Tool[] = [
     async (ctx, input) => core.updateTask(ctx, await withVerifiedChat(ctx.deps, input)),
   ),
 
-  tool('change_member', '添加、移除或修改需求/任务成员。owner 为负责人或执行人，reviewer 为任务验收人，member 为关联人；role 是最多 20 字的自由职能名称。', core.changeMemberInput, async (ctx, input) => {
-    await core.changeMember(ctx, input);
-    return { ok: true };
-  }),
+  tool('change_member', '添加、移除或修改需求/任务成员，返回更新后的成员列表。owner 为负责人或执行人，reviewer 为任务验收人，member 为关联人；role 是自由填写的职能名称。', core.changeMemberInput,
+    (ctx, input) => core.changeMember(ctx, input)),
 
   // ---------- 关联 ----------
   tool('link', '把两个节点互相关联（双向）。', core.linkInput, async (ctx, input) => {
     await core.link(ctx, input);
-    return { ok: true };
+    return { ok: true, linked: true, a: input.a, b: input.b };
   }),
   tool('unlink', '解除两个节点的关联。', core.linkInput, async (ctx, input) => {
     await core.unlink(ctx, input);
-    return { ok: true };
+    return { ok: true, linked: false, a: input.a, b: input.b };
   }),
 
   // ---------- 标签 ----------
@@ -155,6 +179,7 @@ export const tools: Tool[] = [
     core.listTags(ctx, input),
   ),
   tool('create_tag', '新建标签。', core.createTagInput, (ctx, input) => core.createTag(ctx, input)),
+  tool('get_tag_history', '按时间倒序查看标签的创建、编辑、归档和合并记录。', byId('标签'), (ctx, input) => core.tagHistory(ctx, input.id)),
   tool('update_tag', '修改标签名称、颜色、说明，或归档。', core.updateTagInput, (ctx, input) =>
     core.updateTag(ctx, input),
   ),
@@ -168,10 +193,12 @@ export const tools: Tool[] = [
   // ---------- 评论 ----------
   tool(
     'list_comments',
-    '列出一个节点的评论与变更记录（按时间正序，回复挂在顶层评论下）。',
+    '按时间正序列出节点的评论、回复和变更记录。需求含其子任务讨论。默认保留未读，仅 markRead:true 标记本人已查看。',
     core.listCommentsInput,
-    (ctx, input) => core.listComments(ctx, input),
+    (ctx, input) => core.listComments(ctx, { ...input, markRead: input.markRead ?? false }),
   ),
+  tool('list_comment_versions', '按时间倒序读取评论编辑前的版本。受限历史来源不开放原文。', byId('评论'),
+    (ctx, input) => core.commentVersions(ctx, input.id)),
   tool(
     'add_comment',
     '在想法、需求、任务或 Topic 下评论，或回复某条评论。可以 @人、附链接。',
@@ -216,7 +243,7 @@ const TYPE_LABELS: Record<string, string> = {
 export function withLabels(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(withLabels);
   if (!value || typeof value !== 'object') return value;
-  const out: Record<string, unknown> = {};
+  const out: Record<string, unknown> = Object.create(null);
   for (const [key, v] of Object.entries(value)) {
     out[key] = withLabels(v);
     if (key === 'status' && typeof v === 'string' && LABELS[v]) out.statusLabel = LABELS[v];
