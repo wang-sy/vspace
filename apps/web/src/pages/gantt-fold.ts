@@ -31,7 +31,6 @@ const isClosed = (item: TreeItem) => item.status === 'done' || item.status === '
 export function ganttTree<R extends TreeItem, T extends TreeTask>(
   matches: { requirements: R[]; tasks: T[] },
   context: { requirements: R[]; tasks: T[] } | undefined,
-  range: DateWindow,
   timezone: string,
   showDone: boolean,
 ) {
@@ -42,58 +41,49 @@ export function ganttTree<R extends TreeItem, T extends TreeTask>(
   const candidates = includeTaskParents(matches.requirements, context?.requirements ?? [], [...childMatches], filtered);
   const children = new Map<string, T[]>();
   const standalone: T[] = [];
-  const spans = new Map<string, GanttSpan>(); // dated activity / plans visible in the viewport
-  const tracks = new Map<string, TaskTrack>(); // known dates for all accessible rows
-  const recent = new Map<string, string>();
-  const currentTasks = new Set<string>();
+  const tracks = new Map<string, TaskTrack>();
+  const latestDates = new Map<string, string>();
+
+  function rememberLatest(id: string, date: string) {
+    if (date > (latestDates.get(id) ?? '')) latestDates.set(id, date);
+  }
 
   function measure(item: R | T) {
-    const visible = ganttInterval(item, timezone, range);
-    if (visible) spans.set(item.id, visible);
-    const known = visible ?? ganttInterval(item, timezone) ?? ('requirement' in item ? recordedTaskSpan(item, timezone) : null);
-    if (known) tracks.set(item.id, known);
-    return visible ? (visible.end < range.end ? visible.end : range.end) : '';
+    const track = ganttInterval(item, timezone) ?? ('requirement' in item ? recordedTaskSpan(item, timezone) : null);
+    if (!track) return '';
+    tracks.set(item.id, track);
+    // A complete plan takes precedence when drawing, but later activity still counts for sorting.
+    const activity = track.kind === 'planned'
+      ? ganttInterval({ ...item, plannedStartDate: null, dueDate: null }, timezone)
+      : null;
+    return activity && activity.end > track.end ? activity.end : track.end;
   }
 
   for (const t of context?.tasks ?? matches.tasks) {
     const inResults = matchedTasks.has(t.id);
-    const inRange = measure(t);
-    if (inRange && inResults && (showDone || !isClosed(t))) {
-      currentTasks.add(t.id);
-      if (t.requirement) {
-        const id = t.requirement.id;
-        if ((recent.get(id) ?? '') < inRange) recent.set(id, inRange);
-      }
-    }
+    const date = measure(t);
+    rememberLatest(t.id, date);
+    const included = inResults && (showDone || !isClosed(t));
     if (t.requirement) {
       const id = t.requirement.id;
+      if (included) rememberLatest(id, date);
       const list = children.get(id) ?? [];
       list.push(t);
       children.set(id, list);
-    } else if (inResults && (showDone || !isClosed(t))) standalone.push(t);
+    } else if (included) standalone.push(t);
   }
   const requirements = candidates.filter(r => (matchedRequirements.has(r.id) && (showDone || !isClosed(r))) || childMatches.has(r.id));
   for (const r of requirements) {
-    const inRange = measure(r);
-    if (matchedRequirements.has(r.id) && (showDone || !isClosed(r)) && inRange > (recent.get(r.id) ?? '')) recent.set(r.id, inRange);
+    const date = measure(r);
+    if (matchedRequirements.has(r.id) && (showDone || !isClosed(r))) rememberLatest(r.id, date);
   }
 
-  const trackOrder = (a: T, b: T) => Number(currentTasks.has(b.id)) - Number(currentTasks.has(a.id)) ||
-    Number(matchedTasks.has(b.id)) - Number(matchedTasks.has(a.id)) ||
-    (tracks.get(b.id)?.end ?? '').localeCompare(tracks.get(a.id)?.end ?? '') || a.priority.localeCompare(b.priority);
-  for (const list of children.values()) list.sort(trackOrder);
-  standalone.sort(trackOrder);
-  requirements.sort((a,b) => (recent.get(b.id) ?? '').localeCompare(recent.get(a.id) ?? '') ||
-    Number(matchedRequirements.has(b.id)) - Number(matchedRequirements.has(a.id)) || a.priority.localeCompare(b.priority));
-  return { requirements, children, standalone, tracks, spans, recent, currentTasks, matchedTasks, childMatches };
-}
-
-/** Keep manually opened parents visible when jumping to a child's date or panning away. */
-export function visibleRequirements<T extends { id: string }>(
-  items: T[], recent: ReadonlyMap<string,string>, activeParents: ReadonlySet<string>, limit: number | undefined, step: number, filtered: boolean,
-) {
-  const firstPage = filtered ? step : Math.min(step, items.filter(r => recent.has(r.id)).length);
-  const count = limit ?? firstPage;
-  const visible = items.filter((r,index) => index < count || activeParents.has(r.id));
-  return { visible, remaining: items.length - visible.length, count };
+  const newestFirst = (a: TreeItem, b: TreeItem) => (latestDates.get(b.id) ?? '').localeCompare(latestDates.get(a.id) ?? '');
+  const breakTie = (a: TreeItem, b: TreeItem) => a.priority.localeCompare(b.priority) || a.id.localeCompare(b.id);
+  const taskOrder = (a: T, b: T) => newestFirst(a, b) || breakTie(a, b);
+  for (const list of children.values()) list.sort(taskOrder);
+  standalone.sort(taskOrder);
+  requirements.sort((a, b) => newestFirst(a, b) ||
+    Number(matchedRequirements.has(b.id)) - Number(matchedRequirements.has(a.id)) || breakTie(a, b));
+  return { requirements, children, standalone, tracks, matchedTasks, childMatches };
 }

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { ganttTree, includeTaskParents, recordedTaskSpan, visibleRequirements } from '../src/pages/gantt-fold.ts';
+import { ganttTree, includeTaskParents, recordedTaskSpan } from '../src/pages/gantt-fold.ts';
 
 it('reveals the parent for a task-only search and does not duplicate a matching parent', () => {
   const parents = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
@@ -25,32 +25,31 @@ it('keeps all owned tasks in the tree, independently of dates and the finished-i
     { ...task('recorded', old.id), actualStartAt: range.start, actualDoneAt: range.end },
     task('standalone', null),
   ];
-  const tree = ganttTree({ requirements:[week,old,undated], tasks }, undefined, range, zone, false);
-  expect(tree.children.get('week')!.map(t => t.id)).toEqual(['current','past','unknown','done']);
+  const tree = ganttTree({ requirements:[week,old,undated], tasks }, undefined, zone, false);
+  expect(tree.children.get('week')!.map(t => t.id)).toEqual(['current','past','done','unknown']);
   expect(tree.tracks.get('recorded')).toEqual({kind:'recorded', ...range});
   expect(tree.tracks.has('unknown')).toBe(false);
-  expect(tree.spans.has('recorded')).toBe(false);
   expect(tree.standalone.map(t => t.id)).toEqual(['standalone']);
-  const first = visibleRequirements(tree.requirements,tree.recent,new Set(),undefined,3,false);
-  expect(first.visible.map(r => r.id)).toEqual(['week']);
-  expect(first.remaining).toBe(2);
-  expect(visibleRequirements(tree.requirements,tree.recent,new Set(),first.count+3,3,false).visible).toHaveLength(3);
-  expect(visibleRequirements(tree.requirements,tree.recent,new Set(['old']),undefined,3,false).visible.map(r => r.id)).toEqual(['week','old']);
-  const future = new Map<string,string>();
-  const pinned = new Set([week.id,old.id]);
-  expect(visibleRequirements(tree.requirements,future,pinned,undefined,3,false).visible.map(r => r.id)).toEqual([week.id,old.id]);
-  pinned.delete(week.id);
-  expect(visibleRequirements(tree.requirements,future,pinned,undefined,3,false).visible.map(r => r.id)).toEqual([old.id]);
 });
-it('lets a whole topic reveal requirements even when the viewport has no matching dates', () => {
-  const tree=ganttTree({requirements:[old,undated],tasks:[]},undefined,range,zone,false);
-  expect(visibleRequirements(tree.requirements,tree.recent,new Set(),undefined,3,false)).toMatchObject({visible:[],remaining:2,count:0});
-  expect(visibleRequirements(tree.requirements,tree.recent,new Set(),3,3,false).visible).toHaveLength(2);
+it('sorts by the latest known dates across the full data set, with undated rows last', () => {
+  const withActivity = { ...requirement('activity', '2026-11-01'), plannedStartDate: '2026-10-01', lastEvidencedAt: '2026-11-30T17:00:00Z' };
+  const future = requirement('future', '2026-12-04');
+  const tasks = [
+    task('child', old.id, '2026-11-29'),
+    task('standalone-old', null, '2026-10-10'),
+    task('standalone-new', null, '2026-12-01'),
+    { ...task('child-closed', week.id, '2026-12-05'), status: 'done' },
+  ];
+  const requirements = [undated, week, future, old, withActivity];
+  const tree = ganttTree({ requirements, tasks }, undefined, zone, false);
+  expect(tree.requirements.map(r => r.id)).toEqual(['future', 'activity', 'old', 'week', 'no-date']);
+  expect(tree.standalone.map(t => t.id)).toEqual(['standalone-new', 'standalone-old']);
+  expect(ganttTree({ requirements, tasks }, undefined, zone, true).requirements[0]?.id).toBe(week.id);
 });
 it('preserves filter matches, parent context, and the full membership of an explicitly opened match', () => {
   const mine=task('matching task',old.id), sibling=task('nonmatching sibling',old.id);
   const a=task('other task',week.id);
-  const tree=ganttTree({requirements:[week], tasks:[mine]}, {requirements:[old,week,undated],tasks:[mine,sibling,a]},range,zone,false);
+  const tree=ganttTree({requirements:[week], tasks:[mine]}, {requirements:[old,week,undated],tasks:[mine,sibling,a]},zone,false);
   expect(new Set(tree.requirements.map(r=>r.id))).toEqual(new Set([old.id,week.id]));
   expect(tree.children.get(old.id)).toHaveLength(2);
   expect(tree.children.get(week.id)).toHaveLength(1);

@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { REQUIREMENT_STATUSES, REQUIREMENT_STATUS_LABELS, TASK_STATUS_LABELS } from '@vspace/core/contracts';
 import type { RequirementDetail, RequirementSummary, TaskSummary } from '@vspace/core/contracts';
-import { cardTasks, clipDates, dayDifference, ganttNameWidth, shiftDay, type DateWindow } from './progress-logic.ts';
+import { cardTasks, clipDates, dayDifference, ganttInterval, ganttNameWidth, shiftDay, type DateWindow } from './progress-logic.ts';
 import { api, errorMessage } from '../lib/api.ts';
 import { useAction, useMe, useTopics, useUsers } from '../lib/hooks.ts';
 import { Avatar, Checkbox, EmptyState, ErrorState, Loading, PriorityMark, StatusDot } from '../components/ui.tsx';
@@ -13,7 +13,7 @@ import { Picker, Popover, SelectControl, filterButton } from '../components/Pick
 import { useFinishRequirements } from '../components/FinishRequirement.tsx';
 import { FoldList, useFoldState } from '../components/FoldList.tsx';
 import { FOLD_PAGE, TASK_FOLD_PAGE } from '../components/fold-logic.ts';
-import { ganttTree, visibleRequirements } from './gantt-fold.ts';
+import { ganttTree } from './gantt-fold.ts';
 
 import { maxZoomDays, timelineTicks, viewRange } from './gantt-viewport.ts';
 import { useGanttViewport, useTimelineGestures } from './useGanttViewport.ts';
@@ -177,7 +177,7 @@ function RecentGantt({ topicId }: { topicId?: string }) {
     queryFn: () => api.get<Data>('/api/aggregate', { topicIds: topicId ? [topicId] : undefined, includeTasks: true, includeActivityDates: true }),
   });
   const data = useMemo(() => {
-    const tree = ganttTree(query.data ?? { requirements: [], tasks: [] }, filtered ? parents.data : undefined, range, timezone, showDone);
+    const tree = ganttTree(query.data ?? { requirements: [], tasks: [] }, filtered ? parents.data : undefined, timezone, showDone);
     const groups = new Map<string, Req[]>();
     for (const req of tree.requirements) {
       const owners = req.members.filter(member => member.duty === 'owner').map(member => member.user.name);
@@ -189,18 +189,9 @@ function RecentGantt({ topicId }: { topicId?: string }) {
       }
     }
     return { ...tree, groups };
-  }, [query.data, parents.data, topicId, filtered, grouping, showDone, range, timezone]);
+  }, [query.data, parents.data, topicId, filtered, grouping, showDone, timezone]);
   const isExpanded = (id: string) => expanded[id] ?? (filtered && data.childMatches.has(id));
   const [childSections, setChildSections] = useFoldState<Record<string, boolean>>(scope + ':sections', {}, true);
-  const [activeParents, setActiveParents] = useState<Set<string>>(() => new Set());
-  function retainParent(id: string, retain: boolean) {
-    setActiveParents(previous => {
-      const next = new Set(previous);
-      if (retain) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  }
   const rows: GanttRow[] = [];
   function more(bucket: string, remaining: number, next: number, level: PageLevel, owner: string) {
     if (remaining > 0) rows.push({ kind: 'more', key: 'more:' + bucket, bucket, count: remaining, next, level, owner });
@@ -221,12 +212,12 @@ function RecentGantt({ topicId }: { topicId?: string }) {
     rows.push({ kind: 'section', key: 'section:' + bucket, bucket, open, label, shortLabel, count: tasks.length });
     if (open) taskRows(tasks, bucket, owner + ' · ' + label);
   }
-  const groupLimit = topicId ? FOLD_PAGE : 3;
+  const requirementLimit = (name: string) => limits['req:' + name] ?? FOLD_PAGE;
   for (const [name, requirements] of [...data.groups].sort(([a], [b]) => a.localeCompare(b, 'zh'))) {
     if (!topicId && !groupRow(name)) continue;
     const bucket = 'req:' + name;
-    const page = visibleRequirements(requirements, data.recent, activeParents, limits[bucket], groupLimit, filtered);
-    for (const req of page.visible) {
+    const count = requirementLimit(name);
+    for (const req of requirements.slice(0, count)) {
       rows.push({ kind: 'item', key: name + ':req:' + req.id, item: req, task: false });
       if (!isExpanded(req.id)) continue;
       const children = data.children.get(req.id) ?? [];
@@ -236,11 +227,11 @@ function RecentGantt({ topicId }: { topicId?: string }) {
       if (!showDone) taskSection(matched.filter(closed), key + ':ended', '已完成 / 已取消任务', '已结束', req.title);
       if (filtered) taskSection(children.filter(task => !data.matchedTasks.has(task.id)), key + ':other', '其他子任务', '其他', req.title);
     }
-    more(bucket, page.remaining, page.count + groupLimit, 'requirements', name || requirements[0]?.topic?.name || '当前 Topic');
+    more(bucket, requirements.length - count, count + FOLD_PAGE, 'requirements', name || requirements[0]?.topic?.name || '当前 Topic');
   }
   if (data.standalone.length && groupRow('独立任务')) {
     const key = 'standalone';
-    const count = limits[key] ?? (filtered ? TASK_FOLD_PAGE : Math.min(TASK_FOLD_PAGE, data.standalone.filter(t => data.currentTasks.has(t.id)).length));
+    const count = limits[key] ?? TASK_FOLD_PAGE;
     for (const task of data.standalone.slice(0, count)) rows.push({ kind: 'item', key: key + ':' + task.id, item: task, task: true });
     more(key, data.standalone.length - count, count + TASK_FOLD_PAGE, 'standaloneTasks', '独立任务');
   }
@@ -248,13 +239,11 @@ function RecentGantt({ topicId }: { topicId?: string }) {
     if (open) {
       const visibleIds: string[] = [];
       for (const [name, requirements] of data.groups) {
-        const { visible } = visibleRequirements(requirements, data.recent, activeParents, limits['req:' + name], groupLimit, filtered);
-        visibleIds.push(...visible.filter(r => data.children.has(r.id)).map(r => r.id));
+        visibleIds.push(...requirements.slice(0, requirementLimit(name)).filter(r => data.children.has(r.id)).map(r => r.id));
       }
       setExpanded(previous => ({ ...previous, ...Object.fromEntries(visibleIds.map(id => [id, true])) }));
       setGroupsClosed({});
     } else {
-      setActiveParents(new Set());
       setChildSections({});
       setExpanded(Object.fromEntries([...data.children.keys()].map(id => [id, false])));
       setGroupsClosed(Object.fromEntries([...data.groups.keys(), '独立任务'].map(name => [name, true])));
@@ -315,8 +304,9 @@ function RecentGantt({ topicId }: { topicId?: string }) {
     </div>;
   }
   function row(item: Item, task: boolean) {
-    const span = data.tracks.get(item.id);
-    const bar = span && (data.spans.has(item.id) || span.kind === 'recorded') ? clipDates(span, range) : null;
+    const visible = ganttInterval(item, timezone, range);
+    const span = visible ?? data.tracks.get(item.id);
+    const bar = span && (visible || span.kind === 'recorded') ? clipDates(span, range) : null;
     const edge = span && !bar ? [span.start, span.end].sort((a,b) =>
       Math.min(Math.abs(dayDifference(a, range.start)), Math.abs(dayDifference(a, range.end))) -
       Math.min(Math.abs(dayDifference(b, range.start)), Math.abs(dayDifference(b, range.end)))
@@ -330,11 +320,7 @@ function RecentGantt({ topicId }: { topicId?: string }) {
     return <div data-gantt-row={task ? 'task' : 'requirement'} data-item-id={item.id} className="flex h-10 border-b border-line">
       <div style={{ width: nameWidth }} className={`group/row relative flex shrink-0 items-center gap-1 overflow-hidden border-r border-line px-2 text-xs ${task ? 'pl-6' : ''}`}>
         {task && !isReq(item) && item.requirement && <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 left-[18px] border-l border-line"/>}
-        {canExpand ? <button type="button" aria-label={isExpanded(item.id) ? '收起任务' : '展开任务'} title={`${isExpanded(item.id) ? '收起' : '展开'} ${data.children.get(item.id)!.length} 个任务`} aria-expanded={isExpanded(item.id)} className="inline-flex h-8 min-w-6 shrink-0 items-center justify-center gap-0.5 rounded text-ink-2 hover:bg-line-2" onClick={() => {
-          const open = !isExpanded(item.id);
-          setExpanded(old => ({ ...old, [item.id]: open }));
-          retainParent(item.id, open);
-        }}>{isExpanded(item.id) ? '▾' : '▸'}<span className="text-[10px] tabular-nums">{data.children.get(item.id)!.length}</span></button> : <span className="w-4 shrink-0"/>}
+        {canExpand ? <button type="button" aria-label={isExpanded(item.id) ? '收起任务' : '展开任务'} title={`${isExpanded(item.id) ? '收起' : '展开'} ${data.children.get(item.id)!.length} 个任务`} aria-expanded={isExpanded(item.id)} className="inline-flex h-8 min-w-6 shrink-0 items-center justify-center gap-0.5 rounded text-ink-2 hover:bg-line-2" onClick={() => setExpanded(old => ({ ...old, [item.id]: !isExpanded(item.id) }))}>{isExpanded(item.id) ? '▾' : '▸'}<span className="text-[10px] tabular-nums">{data.children.get(item.id)!.length}</span></button> : <span className="w-4 shrink-0"/>}
         <Link to={link(item)} title={item.title} className="min-w-0 flex-1 truncate hover:text-primary-600">{item.title}</Link>
         <span className="hidden sm:contents"><People item={item} ownersOnly/></span>
         {owners && !closed(item) && <span className="hidden group-hover/row:inline focus-within:inline"><FinishMenu onFinish={() => finishControl.finish([item.id], item.taskCounts.open)}/></span>}
@@ -342,10 +328,7 @@ function RecentGantt({ topicId }: { topicId?: string }) {
       </div>
       <div data-gantt-timeline className="relative min-w-0 flex-1 cursor-grab touch-pan-y select-none overflow-clip active:cursor-grabbing">
         {!span && <span className="absolute inset-y-0 left-2 z-[1] flex items-center text-[11px] text-ink-3">未排期</span>}
-        {edge && <button type="button" data-gantt-control title={`定位到 ${edge} · ${subject}`} onClick={() => {
-          if (!isReq(item) && item.requirement) retainParent(item.requirement.id, true);
-          focusDate(edge);
-        }} className={`absolute inset-y-0 z-[1] my-auto h-6 rounded bg-white/90 px-1.5 text-[11px] text-primary-600 hover:bg-primary-50 ${edge < range.start ? 'left-1' : 'right-1'}`}>{edge < range.start ? '← ' : ''}{edge}{edge > range.end ? ' →' : ''}</button>}
+        {edge && <button type="button" data-gantt-control title={`定位到 ${edge} · ${subject}`} onClick={() => focusDate(edge)} className={`absolute inset-y-0 z-[1] my-auto h-6 rounded bg-white/90 px-1.5 text-[11px] text-primary-600 hover:bg-primary-50 ${edge < range.start ? 'left-1' : 'right-1'}`}>{edge < range.start ? '← ' : ''}{edge}{edge > range.end ? ' →' : ''}</button>}
         <div className="absolute inset-y-0 left-0" style={planeStyle}>
           {axis.todayVisible && <span className="pointer-events-none absolute inset-y-0 bg-primary-100/50" style={{ left: todayLeft, width: Math.max(1, unit) }}/>}
           {bar && span && <div data-track-kind={span.kind} title={title} className={`absolute ${task ? 'top-4 h-2.5' : 'top-2.5 h-5'} rounded ${span.kind === 'recorded' ? 'border border-dashed border-ink-3 bg-line-2' : color} ${span.kind === 'open' ? 'border border-dashed border-primary-700' : ''}`}
@@ -426,7 +409,7 @@ function RecentGantt({ topicId }: { topicId?: string }) {
            : row(r.item, r.task)}
         </div>)}
       </div>
-      {rows.length === 0 && <div data-gantt-timeline className="touch-pan-y select-none"><EmptyState compact icon="calendar" title="此时段没有符合条件的排期或进展" action={<button className="text-sm text-primary-600" onClick={() => camera.preset(30)}>查看近 30 天</button>}/></div>}
+      {rows.length === 0 && <EmptyState compact icon="calendar" title="没有符合条件的需求或任务"/>}
     </div>
     {tip && createPortal(<div role="tooltip" className="pointer-events-none fixed z-50 w-64 whitespace-pre-line rounded-md border border-line bg-white p-3 text-xs leading-5 text-ink shadow-lg" style={{ left: tip.x, top: tip.y }}>{tip.text}</div>, document.body)}
   </div>;
