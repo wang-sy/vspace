@@ -9,9 +9,10 @@ import { authRoutes } from './auth/routes.ts';
 import { authenticate } from './auth/session.ts';
 import { ctxOf, HttpError, toErrorResponse, type AppEnv, type Deps } from './http.ts';
 import { mcpRoutes } from './mcp.ts';
-import { toolMap, tools, withLabels } from './tools.ts';
+import { withLabels } from './tools.ts';
+import { callTool, toolCatalog } from './tool-registry.ts';
 
-const SERVER_PATHS = /^\/(api|mcp|auth|oauth\/(authorize|token|register)|\.well-known)(\/|$)/;
+const SERVER_PATHS = /^\/(api|mcp|auth|downloads|oauth\/(authorize|token|register)|\.well-known)(\/|$)/;
 
 export function createApp(deps: Deps) {
   const app = new Hono<AppEnv>();
@@ -22,6 +23,18 @@ export function createApp(deps: Deps) {
   });
 
   app.get('/healthz', (c) => c.json({ ok: true }));
+  const dist = deps.config.webDist;
+  if (dist) {
+    // Fixed release artifacts contain only the published skill and npm CLI package.
+    for (const name of ['SKILL.md', 'vspace-cli.tgz']) {
+      app.get('/downloads/vspace/' + name, serveStatic({ root: dist, onFound: (_, c) => {
+        c.header('Content-Disposition', 'attachment; filename="' + name + '"');
+        c.header('Cache-Control', 'no-cache');
+        c.header('X-Content-Type-Options', 'nosniff');
+      } }));
+    }
+  }
+  app.all('/downloads/*', c => c.notFound());
   app.use('*', authenticate(deps));
 
   app.route('/', authRoutes(deps));
@@ -53,20 +66,25 @@ export function createApp(deps: Deps) {
   // CLI 通过同一张工具表调用全部能力。
   app.get('/api/tools', (c) => {
     ctxOf(c, deps.db);
-    return c.json(tools.map((t) => ({ name: t.name, description: t.description })));
+    return c.json(toolCatalog);
   });
   app.post('/api/tools/:name', async (c) => {
-    const tool = toolMap.get(c.req.param('name'));
-    if (!tool) throw new HttpError(404, 'not_found', `没有这个工具：${c.req.param('name')}`);
-    const input: unknown = await c.req.json().catch(() => ({}));
-    const result = await tool.run({ ...ctxOf(c, deps.db), deps }, input);
+    const body = await c.req.text();
+    let input: unknown = {};
+    if (body.length) {
+      try {
+        input = JSON.parse(body);
+      } catch {
+        throw new HttpError(400, 'invalid', '工具参数需要是有效的 JSON 对象');
+      }
+    }
+    const result = await callTool({ ...ctxOf(c, deps.db), deps }, c.req.param('name'), input);
     return c.json(c.req.query('labels') === 'false' ? result : withLabels(result));
   });
 
   app.route('/api', apiRoutes(deps));
   app.all('/api/*', (c) => c.json({ error: { code: 'not_found', message: '接口不存在' } }, 404));
 
-  const dist = deps.config.webDist;
   if (dist && existsSync(join(dist, 'index.html'))) {
     app.use('/assets/*', serveStatic({ root: dist }));
     app.use('/favicon.svg', serveStatic({ root: dist }));

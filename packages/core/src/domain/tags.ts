@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import type { Tag as TagRow } from '@prisma/client';
 import type { Tag, TagEventView, TaggedItems } from '../contracts/dto.ts';
 import {
@@ -84,7 +85,7 @@ async function logTagEvent(
 }
 
 export async function createTag(ctx: Ctx, input: CreateTagInput): Promise<Tag> {
-  return ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     if (await tx.tag.findUnique({ where: { name: input.name } })) {
       throw new DomainError('conflict', `标签"${input.name}"已存在`);
     }
@@ -97,8 +98,9 @@ export async function createTag(ctx: Ctx, input: CreateTagInput): Promise<Tag> {
       },
     });
     await logTagEvent(tx, ctx, tag.id, 'created', { name: tag.name });
-    return getTag(tx, tag.id);
+    return tag.id;
   });
+  return getTag(ctx.db, id);
 }
 
 export async function updateTag(ctx: Ctx, input: UpdateTagInput): Promise<Tag> {

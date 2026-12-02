@@ -1,3 +1,4 @@
+import { recordedWrite } from './recorded-write.ts';
 import type { Prisma } from '@prisma/client';
 import type { Topic } from '../contracts/dto.ts';
 import type { CreateTopicInput, UpdateTopicInput } from '../contracts/inputs.ts';
@@ -23,8 +24,18 @@ export async function getTopic(ctx: Ctx, id: string): Promise<Topic> {
   return topic;
 }
 
+export async function previewTopicMerge(ctx: Ctx, id: string) {
+  if (!await ctx.db.topic.findUnique({ where: { id }, select: { id: true } })) throw notFound('来源 Topic');
+  const requirements = await ctx.db.requirement.findMany({ where: { topicId: id }, select: { id: true } });
+  const [independentTasks, childTasks] = await Promise.all([
+    ctx.db.task.count({ where: { topicId: id, requirementId: null } }),
+    ctx.db.task.count({ where: { requirementId: { in: requirements.map(r => r.id) } } }),
+  ]);
+  return { requirements: requirements.length, independentTasks, childTasks };
+}
+
 export async function createTopic(ctx: Ctx, input: CreateTopicInput): Promise<Topic> {
-  const id = await ctx.db.$transaction(async (tx) => {
+  const id = await recordedWrite(ctx, async (tx) => {
     const owner = await resolveOptionalUser(tx, input.ownerId);
     const topic = await tx.topic.create({
       data: {

@@ -25,6 +25,7 @@ model User {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  toolWriteReceipts ToolWriteReceipt[]
   sessions  Session[]
   apiTokens ApiToken[]
   feishuIdentities FeishuIdentity[]
@@ -380,6 +381,18 @@ model NodeChatCreation {
   chatId    String?
 
   @@id([nodeType, nodeId])
+}
+
+// The key is scoped to one member and tool, shared across CLI and MCP.
+model ToolWriteReceipt {
+  userId     String
+  tool       String
+  key        String
+  inputHash  String
+  resourceId String?
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, tool, key])
 }
 
 // Only explicit node-chat create/sync requests enqueue people. Ongoing approvals survive restarts.

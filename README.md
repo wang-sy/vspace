@@ -64,7 +64,7 @@ claude mcp add --transport http vspace https://vspace.example.com/mcp
 **命令行**（`apps/cli`，无第三方依赖）：
 
 ```sh
-npm i -g ./apps/cli          # 或 node apps/cli/bin/vspace.mjs
+npm install -g https://vspace.example.com/downloads/vspace/vspace-cli.tgz
 vspace login --server https://vspace.example.com
 vspace mine
 vspace topic add "支付体验"
@@ -75,7 +75,15 @@ vspace board --topic "支付体验"
 vspace tools describe update_requirement
 ```
 
-**Skill**：[packages/skill/SKILL.md](packages/skill/SKILL.md) 告诉 Agent 何时用哪个工具、要遵守哪些规则。
+**团队工作流 Skill**
+
+打开本站「设置」，复制适合自己客户端的安装命令。CLI 和 Skill 随站点版本发布。安装 Skill、连接 MCP 或登录 CLI 后，开一个新会话，请 Agent “用 VSpace 查我待验收的任务”来验证本人身份和读取能力。要更新 Skill，重新运行设置页的安装命令。支持其他 Skill 目录的客户端也可以将本站 `/downloads/vspace/SKILL.md` 保存为该目录下的 `vspace/SKILL.md`。
+
+团队可以把下面这句写进采用 VSpace 的项目指引（例如 `AGENTS.md`），让“修一下”“继续做”“上线后盯一下”这些日常表达也能触发协作：
+
+> 本项目用 VSpace 跟进团队工作。接手、推进、交接和验收共享事项时使用 vspace Skill，先找到现有事项，按实际证据同步状态。只读请求保持只读。
+
+成员可以用“接着做登录失败的修复，交给测试时把复验入口留在原任务”发起工作。接手的人用“读原任务，告诉我该怎样复验”继续。完整的状态和写入规则见[团队工作流 Skill](packages/skill/SKILL.md)。
 
 `vspace <命令> --help` 显示该命令接受的选项。`vspace tools describe <工具名>` 查看服务器声明的参数。复杂请求可以用 `vspace call <工具名> @请求.json` 或 `vspace call <工具名> -` 从文件或标准输入读取。脚本加 `--json`，通过退出码判断成功或失败。
 
